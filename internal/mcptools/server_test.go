@@ -142,7 +142,7 @@ func TestEveryToolIsPrefixedAndAnnotated(t *testing.T) {
 		if readish != tl.Annotations.ReadOnlyHint {
 			t.Errorf("%s: ReadOnlyHint = %v", tl.Name, tl.Annotations.ReadOnlyHint)
 		}
-		destructiveish := strings.HasPrefix(tl.Name, "goship_delete_") || tl.Name == "goship_revoke_api_token" || tl.Name == "goship_resize_cluster" ||
+		destructiveish := strings.HasPrefix(tl.Name, "goship_delete_") || tl.Name == "goship_revoke_api_token" || tl.Name == "goship_revoke_deploy_token" || tl.Name == "goship_resize_cluster" ||
 			tl.Name == "goship_remove_project_domain" || tl.Name == "goship_enable_database_server_pitr" || tl.Name == "goship_resize_database_server"
 		if destructiveish {
 			if tl.Annotations.DestructiveHint != nil && !*tl.Annotations.DestructiveHint {
@@ -275,6 +275,8 @@ func TestEveryProjectToolTakesAnEnvironment(t *testing.T) {
 			switch {
 			case projectDomainTools[name]:
 				// Acts on the project as a whole; a rule names its environment itself.
+			case name == "goship_list_deploy_tokens" || name == "goship_create_deploy_token":
+				// A token's project and environment are its scope, not a target.
 			case orgLevel.MatchString(name):
 				if hasProject {
 					t.Errorf("%s belongs to the organization but takes a project", name)
