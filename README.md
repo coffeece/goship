@@ -205,7 +205,7 @@ belong to the organization too: they take no project.
 | `goship projects` (or `project list`) / `goship project use\|create <slug>` | list the org's projects / choose one / create one |
 | `goship project domain list\|add\|rm\|set\|unset\|apply` | attach domains to the project and choose, per environment (`--environment`), whether new apps get `<app>[.<subdomain>].<domain>` (`set <domain> --subdomain stg`); each rule needs one wildcard DNS record, which `list` and `set` print; `apply` attaches the host to every app of the environment that has no host under the rule's suffix; `goship app create --no-domain` attaches no custom domain at all, even when the project or organization has a default (MCP: `goship_list_project_domains`, `goship_add_project_domain`, `goship_remove_project_domain`, `goship_set_project_domain_environment`, `goship_unset_project_domain_environment`, `goship_apply_project_domain`) |
 | `goship tokens` / `goship token create\|rm` | list / manage your personal API tokens |
-| `goship tokens --deploy` / `goship token create\|rm --deploy [--project] [--environment]` | list / manage the org's deploy tokens: credentials for CI that can only deploy, within one project or environment |
+| `goship tokens --deploy` / `goship token create\|rm --deploy [--project] [--environment]` | list / manage the org's deploy tokens: credentials for CI that can only deploy, within one project or environment (MCP: `goship_list_deploy_tokens`, `goship_create_deploy_token`, `goship_revoke_deploy_token`) |
 | `goship mcp` | serve all of the above to an AI agent over MCP (see below) |
 
 Run `goship <command> --help` for flags.
@@ -384,7 +384,8 @@ tools but not the deploy skill or `/goship:deploy`.
 
 Every tool is marked as a read, a write or destructive. The destructive ones
 ask the agent to confirm with you first: every `goship_delete_*`,
-`goship_revoke_api_token`, `goship_remove_project_domain`,
+`goship_revoke_api_token`, `goship_revoke_deploy_token`,
+`goship_remove_project_domain`,
 `goship_resize_cluster` (its apps are down for a few minutes) and
 `goship_resize_database_server` and `goship_enable_database_server_pitr` (both
 restart the database server). `login`, `cloud connect` and `shell` stay in the

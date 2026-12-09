@@ -49,6 +49,7 @@
 | `goship_list_plans` | `goship plans [--kind app\|database]` |
 | `goship_list_cloud_accounts` / `_regions` / `_sizes` / `goship_delete_cloud_account` | `goship cloud list\|regions\|sizes\|disconnect` |
 | `goship_list_api_tokens` / `goship_create_api_token` / `goship_revoke_api_token` | `goship tokens` / `goship token create\|rm` |
+| `goship_list_deploy_tokens` / `goship_create_deploy_token` / `goship_revoke_deploy_token` | `goship tokens --deploy` / `goship token create\|rm --deploy [--project p] [--environment e]` |
 
 Not tools, CLI only (they need a browser or a terminal): `goship login`,
 `goship logout`, `goship cloud connect <provider>` (`--account <id>`
