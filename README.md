@@ -189,9 +189,10 @@ belong to the organization too: they take no project.
 | `goship run -a api -- <cmd>` | run a command in the app's containers |
 | `goship shell -a api` | shell into a unit |
 | `goship env list\|set\|unset -a api` | environment variables |
-| `goship db create [--server <server>] [--size-limit <size>]\|size-limit\|info\|users\|user-add\|extensions\|extension-add\|extension-rm\|bind\|unbind\|rm` | managed PostgreSQL; `--server` places it on your own server (no plan needed) or, as `--server goship`, on GoShip's PostgreSQL (plan needed), and `size-limit` caps its size; `extension-add` turns on PostGIS, pg_trgm and friends |
-| `goship db server list\|create\|tiers\|disk-limit\|retry\|delete` | PostgreSQL servers in your own Google Cloud project, shared by the organization's projects and unbilled by GoShip; `disk-limit` caps disk growth (`create --disk-limit`); `delete --force` forgets one GoShip can no longer reach |
+| `goship db create [--server <server>] [--size-limit <size>]\|size-limit\|info\|users\|user-add\|extensions\|extension-add\|extension-rm\|backups\|backup-download\|restore\|bind\|unbind\|rm` | managed PostgreSQL; `--server` places it on your own server (no plan needed) or, as `--server goship`, on GoShip's PostgreSQL (plan needed), and `size-limit` caps its size; `extension-add` turns on PostGIS, pg_trgm and friends; `backups`, `backup-download` and `restore` are described under Backups |
+| `goship db server list\|create\|tiers\|rename\|disk-limit\|retry\|delete` | PostgreSQL servers in your own Google Cloud project, shared by the organization's projects and unbilled by GoShip; `rename` changes the name GoShip shows, not the Cloud SQL instance; `disk-limit` caps disk growth (`create --disk-limit`); `delete --force` forgets one GoShip can no longer reach |
 | `goship domain add\|rm\|register\|verify` | custom domains and TLS |
+| `goship webhooks [-A]` / `goship webhook add\|events\|ping\|deliveries\|rm` | URLs told about deploys and app events, for the owner and admins: `add <url> --event deploy.failed` (or `--event all`) prints the signing secret once; `ping <id>` sends a test event and `deliveries <id>` shows how each one went (MCP: `goship_list_webhooks`, `goship_create_webhook`, `goship_ping_webhook`, `goship_list_webhook_deliveries`, `goship_delete_webhook`) |
 | `goship volume create\|info\|bind\|unbind\|rm` | persistent disks, on a cluster of your own |
 | `goship environments` / `goship environment use\|create\|enable\|disable\|rm <slug>` | list the organization's environments, the cluster each runs on and whether it is enabled / choose one for this project / add one for every project (`--cluster`, `--db-server`) / allow or stop new work in one (staging starts disabled) / delete one nothing is left in |
 | `goship clusters [-A]` | list the clusters the organization can use, its own and GoShip's shared one; `--all` spans every organization you belong to |
@@ -199,13 +200,17 @@ belong to the organization too: they take no project.
 | `goship cloud providers\|connect\|list\|regions\|sizes\|disconnect` | the cloud accounts your clusters and database servers run on, shared by the whole organization — AWS connects with `--role-arn` or `--access-keys-stdin`; `connect <provider> --account <id>` replaces the key of an API-key account in place |
 | `goship plans [--kind app\|database]` | what you can choose in the environment: priced on GoShip's cluster, sizes on your own |
 | `goship releases` / `goship rollback` | deploy history |
+| `goship releases log [version]` | what a deploy or rollback wrote, e.g. to see why it failed, with a Timings block of how long each phase took (build, release, route) |
 | `goship orgs` / `goship org use <slug>` | list orgs / choose one |
 | `goship projects` (or `project list`) / `goship project use\|create <slug>` | list the org's projects / choose one / create one |
+| `goship project domain list\|add\|rm\|set\|unset\|apply` | attach domains to the project and choose, per environment (`--environment`), whether new apps get `<app>[.<subdomain>].<domain>` (`set <domain> --subdomain stg`); each rule needs one wildcard DNS record, which `list` and `set` print; `apply` attaches the host to every app of the environment that has no host under the rule's suffix; `goship app create --no-domain` attaches no custom domain at all, even when the project or organization has a default (MCP: `goship_list_project_domains`, `goship_add_project_domain`, `goship_remove_project_domain`, `goship_set_project_domain_environment`, `goship_unset_project_domain_environment`, `goship_apply_project_domain`) |
 | `goship tokens` / `goship token create\|rm` | list / manage your personal API tokens |
 | `goship tokens --deploy` / `goship token create\|rm --deploy [--project] [--environment]` | list / manage the org's deploy tokens: credentials for CI that can only deploy, within one project or environment |
 | `goship mcp` | serve all of the above to an AI agent over MCP (see below) |
 
 Run `goship <command> --help` for flags.
+
+Backups: a database on GoShip's PostgreSQL is backed up once a day and the backups are kept 7 days (a database on your own server answers with a pointer to point-in-time recovery). `goship db backups <name>` lists them, or `--removed` lists the databases removed in the last 7 days. `goship db restore <name> --backup <id> --name <new>` always creates a new database, billed like any other, and never touches the original; it waits until the restore ends unless you pass `--no-wait`. `goship db backup-download <name> <id>` saves a `pg_dump` custom-format file (`--file -` writes to stdout; it will not overwrite a file without `--force`) that you restore with `pg_restore --no-owner -d <connection string> <file>`. There are no MCP tools for backups yet, so agents use the CLI.
 
 ## Upgrading to 0.16.0
 
@@ -296,36 +301,115 @@ not a terminal gets one line per step, without colour or redraws.
 
 ## AI agents
 
-`goship mcp` serves everything above as [MCP](https://modelcontextprotocol.io)
-tools over stdio, using the login this machine already has. Claude Code users
-get the server, a deploy skill and `/goship:deploy` in one install:
+An AI agent can operate GoShip for you: ask it to "deploy this to GoShip" and it
+creates the app, sets the variables, deploys, reads the logs and returns the
+URL. It does so through [MCP](https://modelcontextprotocol.io) tools, one for
+each thing this CLI does (`goship_list_apps`, `goship_deploy`, `goship_logs`,
+`goship_create_database`…), and it acts with your permissions.
+
+| You use | How | Needs this CLI | Deploys a directory |
+|---|---|---|---|
+| Claude Code | the [plugin](#claude-code-plugin) | yes, the plugin installs it | yes |
+| Cursor or another MCP client | [`goship mcp`](#other-mcp-clients) | yes | yes |
+| claude.ai, Claude Desktop, mobile | the [hosted server](#hosted-mcp-server-claudeai-connector) | no | no, prebuilt images only |
+
+The full guide, in Portuguese, is at <https://docs.goship.sh/agentes-ia/>:
+[every tool](https://docs.goship.sh/agentes-ia/ferramentas/),
+[day-to-day use](https://docs.goship.sh/agentes-ia/usando/) and
+[troubleshooting](https://docs.goship.sh/agentes-ia/problemas/).
+
+### Claude Code plugin
+
+Inside Claude Code:
 
 ```
 /plugin install goship --marketplace coffeece/goship
 ```
 
-Any other MCP client runs `goship mcp` as a stdio server:
+Restart Claude Code, open it in the project and run:
+
+```
+/goship:deploy
+```
+
+The plugin runs the `goship` on your machine. If the CLI is not installed, the
+agent installs it with the [install script](#install) the first time (no
+sudo), and if you are not logged in it runs `goship login`, which opens your
+browser to approve. That first deploy goes through the CLI; reconnect the
+`goship` server in `/mcp` (or restart Claude Code) afterwards and the tools
+are there from then on. With the CLI already installed and logged in, `/mcp`
+lists the `goship` server as connected right away, and asking "who am I on
+GoShip?" answers with your user and organizations.
+
+The agent reads the project and reports what it found (platform, port, health
+check, secrets), makes only the changes GoShip needs, writes `goship.yaml` and
+deploys. Name an environment to pick one (`/goship:deploy to staging`); with
+none named the deploy goes to the organization's default. It asks before
+choosing a paid plan.
+
+What the plugin installs:
+
+- the `goship` MCP server, which runs `goship mcp` with this machine's login;
+- the `goship-deploy` skill, the steps the agent follows from a directory to a
+  running URL (asking it to "ship this to GoShip" triggers it too);
+- the `/goship:deploy [path]` command, a shortcut to that skill.
+
+The tools come from the CLI and the skill from the plugin, so each updates on
+its own. Restart Claude Code after either:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/coffeece/goship/main/install.sh | sh   # new tools
+claude plugin marketplace update coffeece && claude plugin update goship@coffeece   # new skill
+```
+
+`claude plugin uninstall goship@coffeece` removes the plugin; the CLI and your
+login stay.
+
+### Other MCP clients
+
+Any MCP client runs `goship mcp` as a stdio server, using the login this
+machine already has (or `GOSHIP_TOKEN`):
 
 ```json
 { "mcpServers": { "goship": { "command": "goship", "args": ["mcp"] } } }
 ```
 
-Tools are named after the commands (`goship_list_apps`, `goship_deploy`,
-`goship_logs`, `goship_create_database_server`…). Deletes are marked
-destructive and ask the agent to confirm with you first; `login`,
-`cloud connect` and `shell` stay in the terminal.
+Cursor reads that from `~/.cursor/mcp.json` or a project's `.cursor/mcp.json`;
+Claude Desktop from Settings > Developer > Edit Config. Claude Code without the
+plugin: `claude mcp add goship -- goship mcp`. If a graphical client cannot find
+`goship`, give the full path that `which goship` prints. These clients get the
+tools but not the deploy skill or `/goship:deploy`.
+
+### How the tools behave
+
+Every tool is marked as a read, a write or destructive. The destructive ones
+ask the agent to confirm with you first: every `goship_delete_*`,
+`goship_revoke_api_token`, `goship_remove_project_domain`,
+`goship_resize_cluster` (its apps are down for a few minutes) and
+`goship_resize_database_server` and `goship_enable_database_server_pitr` (both
+restart the database server). `login`, `cloud connect` and `shell` stay in the
+terminal: they need a browser or a TTY. `goship_logs` never follows and returns
+at most 1000 lines a call; `goship_run` is capped at 10 minutes.
 
 Every tool that acts on an app, database or volume takes `org`, `project` and
 `environment`. Left out, the local server uses what it has selected —
 `goship mcp --environment <slug>`, the `goship.yml` of its directory,
 `GOSHIP_ENVIRONMENT` or `goship environment use` — and then the organization's
 default; `goship_deploy` reads `environment:` from the directory it deploys
-before any of those. Environments, clusters, cloud accounts and database servers
+before any of those. The project domain tools
+(`goship_list_project_domains`…) take `org` and `project`, and name the
+environment of a rule themselves. Environments, clusters, cloud accounts and database servers
 belong to the organization (`goship_list_environments`, `goship_list_clusters`,
 `goship_create_cluster`…) and take `org` only. A tool that deletes something
 should be given `environment` explicitly. `goship_create_cluster` takes SSH keys
 and kubeconfigs as contents; connect those from the terminal instead
 (`goship cluster create --host … --ssh-key <path>`, `--kubeconfig <path>`).
+
+If the server does not connect, check that `goship version` works in the shell
+the client was started from. "not logged in" means `goship login` has not been
+run on this machine; "no organization selected" or "no project selected" means
+you have several: run `goship org use <slug>` and `goship project use <slug>`,
+or name them in the request. A failed tool call ends with a `code: <code>` line.
 
 ### Hosted MCP server (claude.ai connector)
 
@@ -336,7 +420,7 @@ https://mcp.goship.sh/mcp
 ```
 
 It speaks Streamable HTTP and signs you in with your GoShip account over
-OAuth, so there is no token to copy.
+OAuth, so there is no token to copy and nothing to install.
 
 - **claude.ai** (also Claude Desktop and mobile): Customize > Connectors > Add
   custom connector, paste the URL, then sign in with GoShip when asked.
@@ -347,11 +431,13 @@ With no machine to read config from, there is no selected organization,
 project or environment: tools use the only organization and project you have,
 or ask for `org` and `project`, and the environment is the one you pass as
 `environment`, else the organization's default.
-Deploying a directory reads files on your machine, so `goship_deploy` only
-works with the local `goship mcp`; everything else works the same.
+Deploying a directory reads files on your machine, so there `goship_deploy`
+only takes a prebuilt `image`; use the plugin or the local `goship mcp` to
+deploy a directory. Everything else works the same.
 
 GoShip runs that server; it builds its tools with the `mcpserver` package,
-the same tools `goship mcp` serves.
+the same tools `goship mcp` serves. A new CLI release reaches it shortly after,
+not at the same moment.
 
 ## Configuration
 

@@ -6,7 +6,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
+	"time"
 )
 
 // Every call is a method, a path (query included) and maybe a body; a typo in
@@ -80,6 +82,30 @@ func TestEndpoints(t *testing.T) {
 			return c.UnsetEnv(ctx, "acme", "atlas", "staging", "api", []string{"A"}, false)
 		}},
 
+		{"database backups", "GET", "/api/v1/orgs/acme/projects/atlas/environments/staging/databases/shop/backups", "", func(ctx context.Context, c *Client) error {
+			_, err := c.DatabaseBackups(ctx, "acme", "atlas", "staging", "shop")
+			return err
+		}},
+		{"database backup download", "POST", "/api/v1/orgs/acme/projects/atlas/environments/staging/databases/shop/backups/b%201/download", "", func(ctx context.Context, c *Client) error {
+			_, err := c.DatabaseBackupDownload(ctx, "acme", "atlas", "staging", "shop", "b 1")
+			return err
+		}},
+		{"restore database backup", "POST", "/api/v1/orgs/acme/projects/atlas/environments/staging/databases/shop/backups/b1/restore", `{"name":"shop-copy","plan":"db-small"}`, func(ctx context.Context, c *Client) error {
+			_, err := c.RestoreDatabaseBackup(ctx, "acme", "atlas", "staging", "shop", "b1", RestoreRequest{Name: "shop-copy", Plan: "db-small"})
+			return err
+		}},
+		{"removed databases", "GET", "/api/v1/orgs/acme/projects/atlas/environments/staging/removed-databases", "", func(ctx context.Context, c *Client) error {
+			_, err := c.RemovedDatabases(ctx, "acme", "atlas", "staging")
+			return err
+		}},
+		{"removed database backup download", "POST", "/api/v1/orgs/acme/projects/atlas/environments/staging/removed-databases/r%201/backups/b1/download", "", func(ctx context.Context, c *Client) error {
+			_, err := c.RemovedDatabaseBackupDownload(ctx, "acme", "atlas", "staging", "r 1", "b1")
+			return err
+		}},
+		{"restore removed database backup", "POST", "/api/v1/orgs/acme/projects/atlas/environments/staging/removed-databases/r1/backups/b1/restore", `{"name":"shop-copy","environment":"prod"}`, func(ctx context.Context, c *Client) error {
+			_, err := c.RestoreRemovedDatabaseBackup(ctx, "acme", "atlas", "staging", "r1", "b1", RestoreRequest{Name: "shop-copy", Environment: "prod"})
+			return err
+		}},
 		{"databases", "GET", "/api/v1/orgs/acme/projects/atlas/environments/staging/databases", "", func(ctx context.Context, c *Client) error {
 			_, err := c.Databases(ctx, "acme", "atlas", "staging")
 			return err
@@ -148,6 +174,10 @@ func TestEndpoints(t *testing.T) {
 			_, err := c.SetDatabaseSizeLimit(ctx, "acme", "atlas", "staging", "shop", nil)
 			return err
 		}},
+		{"rename database server", "PATCH", "/api/v1/orgs/acme/database-servers/s1", `{"name":"pg-new"}`, func(ctx context.Context, c *Client) error {
+			_, err := c.RenameDatabaseServer(ctx, "acme", "s1", "pg-new")
+			return err
+		}},
 		{"set database server disk limit", "PUT", "/api/v1/orgs/acme/database-servers/s1/disk-limit", `{"disk_limit_gb":200}`, func(ctx context.Context, c *Client) error {
 			return c.SetDatabaseServerDiskLimit(ctx, "acme", "s1", 200)
 		}},
@@ -173,6 +203,33 @@ func TestEndpoints(t *testing.T) {
 		}},
 		{"remove app domain", "DELETE", "/api/v1/orgs/acme/projects/atlas/environments/staging/apps/api/domains/api.acme.dev", "", func(ctx context.Context, c *Client) error {
 			return c.RemoveAppDomain(ctx, "acme", "atlas", "staging", "api", "api.acme.dev")
+		}},
+
+		{"project domains", "GET", "/api/v1/orgs/acme/projects/atlas/domains", "", func(ctx context.Context, c *Client) error {
+			_, err := c.ProjectDomains(ctx, "acme", "atlas")
+			return err
+		}},
+		{"attach project domain", "POST", "/api/v1/orgs/acme/projects/atlas/domains", `{"domain":"example.com"}`, func(ctx context.Context, c *Client) error {
+			_, err := c.AttachProjectDomain(ctx, "acme", "atlas", "example.com")
+			return err
+		}},
+		{"detach project domain", "DELETE", "/api/v1/orgs/acme/projects/atlas/domains/d%201", "", func(ctx context.Context, c *Client) error {
+			return c.DetachProjectDomain(ctx, "acme", "atlas", "d 1")
+		}},
+		{"set project domain rule", "PUT", "/api/v1/orgs/acme/projects/atlas/domains/d1/environments/staging", `{"subdomain":"stg"}`, func(ctx context.Context, c *Client) error {
+			_, err := c.SetProjectDomainRule(ctx, "acme", "atlas", "d1", "staging", "stg")
+			return err
+		}},
+		{"remove project domain rule", "DELETE", "/api/v1/orgs/acme/projects/atlas/domains/d1/environments/staging", "", func(ctx context.Context, c *Client) error {
+			return c.RemoveProjectDomainRule(ctx, "acme", "atlas", "d1", "staging")
+		}},
+		{"apply project domain rule", "POST", "/api/v1/orgs/acme/projects/atlas/domains/d1/environments/staging/apply", "", func(ctx context.Context, c *Client) error {
+			_, err := c.ApplyProjectDomainRule(ctx, "acme", "atlas", "d1", "staging")
+			return err
+		}},
+		{"create app without a domain", "POST", "/api/v1/orgs/acme/projects/atlas/environments/staging/apps", `{"name":"api","platform":"go","no_domain":true}`, func(ctx context.Context, c *Client) error {
+			_, err := c.CreateApp(ctx, "acme", "atlas", "staging", CreateAppRequest{Name: "api", Platform: "go", NoDomain: true})
+			return err
 		}},
 
 		{"environments", "GET", "/api/v1/orgs/acme/environments", "", func(ctx context.Context, c *Client) error { _, err := c.Environments(ctx, "acme"); return err }},
@@ -398,4 +455,42 @@ func sameJSON(t *testing.T, got, want string) bool {
 	gb, _ := json.Marshal(g)
 	wb, _ := json.Marshal(w)
 	return string(gb) == string(wb)
+}
+
+func TestBackupRows(t *testing.T) {
+	done := time.Date(2026, 11, 20, 3, 4, 5, 0, time.UTC)
+	b := DatabaseBackups{Backups: []DatabaseBackup{
+		{ID: "0123456789abcdef", Day: "2026-11-20", FinishedAt: &done, SizeBytes: 13002342, Status: "succeeded", Kind: "scheduled"},
+		{ID: "failed-id-long", Day: "2026-11-19", SizeBytes: 500, Status: "failed"},
+		{ID: "pending-id-long", Day: "2026-11-21", Status: "pending"},
+		{ID: "pause-id-long", Day: "2026-11-18", FinishedAt: &done, SizeBytes: 2048, Status: "succeeded", Kind: "pause"},
+		{ID: "abc", Day: "2026-11-17", Status: "running"},
+	}}
+	want := []BackupRow{
+		{"01234567", "2026-11-20", "2026-11-20 03:04", "12.4 MB", "completed"},
+		{"failed-i", "2026-11-19", "-", "-", "failed"},
+		{"pending-", "2026-11-21", "-", "-", "scheduled"},
+		{"pause-id", "2026-11-18", "2026-11-20 03:04", "2.0 KB", "completed (on pause)"},
+		{"abc", "2026-11-17", "-", "-", "running"},
+	}
+	if got := b.Rows(); !reflect.DeepEqual(got, want) {
+		t.Errorf("Rows() = %+v\nwant %+v", got, want)
+	}
+	r := RemovedDatabase{Backups: b.Backups}
+	if got := r.Rows(); !reflect.DeepEqual(got, want) {
+		t.Errorf("RemovedDatabase.Rows() differs from DatabaseBackups.Rows()")
+	}
+}
+
+func TestRemovedDatabasesUnwrapsTheEnvelope(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"removed_databases":[{"id":"r1","name":"shop","plan":"db-small","backups":[{"id":"b1","status":"succeeded"}]}]}`)) //nolint:errcheck
+	})
+	got, err := c.RemovedDatabases(context.Background(), "acme", "atlas", "staging")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "r1" || got[0].Name != "shop" || len(got[0].Backups) != 1 || got[0].Backups[0].ID != "b1" {
+		t.Errorf("RemovedDatabases() = %+v", got)
+	}
 }

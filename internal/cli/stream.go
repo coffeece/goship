@@ -152,7 +152,149 @@ func newReleasesCmd(app *App) *cobra.Command {
 		}
 		return app.Renderer().Render(deploys)
 	})
+	cmd.AddCommand(newReleaseLogCmd(app))
 	return cmd
+}
+
+// releaseLogHistory is how far back `releases log` looks for a version.
+const releaseLogHistory = 100
+
+func newReleaseLogCmd(app *App) *cobra.Command {
+	var appName string
+	cmd := &cobra.Command{
+		Use:   "log [version] --app <app>",
+		Short: "Print what a release wrote while it built and started",
+		Long: "Prints the stored output of a deploy or rollback: the newest release of the app, or the version given,\n" +
+			"e.g. `goship releases log v12 -a api`. A deploy that failed before becoming a version is the newest\n" +
+			"release until the next one, so `goship releases log -a api` right after a failed deploy shows why it failed.",
+		Args: cobra.MaximumNArgs(1),
+	}
+	cmd.Flags().StringVarP(&appName, "app", "a", "", "app name (required)")
+	_ = cmd.MarkFlagRequired("app")
+
+	cmd.RunE = targetRunE(app, func(cmd *cobra.Command, t Target, args []string) error {
+		which := ""
+		if len(args) == 1 {
+			which = args[0]
+		}
+		deploys, err := app.Portal().Deploys(cmd.Context(), t.Org, t.Project, t.Environment, appName, releaseLogHistory)
+		if err != nil {
+			return err
+		}
+		d, ok := portal.FindDeploy(deploys, which)
+		if !ok {
+			if which == "" {
+				return fmt.Errorf("%s has no releases yet", appName)
+			}
+			return fmt.Errorf("%s has no release %s in its last %d — `goship releases -a %s` lists them", appName, which, releaseLogHistory, appName)
+		}
+		detail, err := app.Portal().DeployDetail(cmd.Context(), t.Org, t.Project, t.Environment, appName, d.ID)
+		if err != nil {
+			return err
+		}
+		if app.Global.Output == render.JSON {
+			return app.Renderer().Render(detail)
+		}
+		// The log goes to stdout alone, so it can be piped; what it belongs
+		// to goes to stderr. Timings are not log content, so they show even
+		// when the log does not.
+		fmt.Fprintf(cmd.ErrOrStderr(), "%s of %s · %s\n", releaseName(detail.Deploy), appName, releaseOutcome(detail.Deploy))
+		printPhases(cmd.ErrOrStderr(), detail.Phases)
+		switch {
+		case detail.LogRestricted:
+			return fmt.Errorf("release logs of %s are shown to people who can deploy it; ask a project admin for the developer role", appName)
+		case !detail.LogAvailable:
+			return fmt.Errorf("no log was kept for %s of %s: it was released before GoShip started keeping release logs", releaseName(detail.Deploy), appName)
+		}
+		if detail.LogTruncated {
+			fmt.Fprintln(cmd.ErrOrStderr(), "This log was long, so its middle was left out. The beginning and the end are complete.")
+		}
+		_, err = io.WriteString(cmd.OutOrStdout(), printableLog(detail.Log))
+		return err
+	})
+	return cmd
+}
+
+// phaseRows is the display order of a release's phases; depth indents a
+// phase under its parent.
+var phaseRows = []struct {
+	key, label string
+	depth      int
+}{
+	{"build", "Build", 0},
+	{"build.script", "Build script", 1},
+	{"build.script.toolchain", "Go toolchain", 2},
+	{"build.script.modules", "Dependencies", 2},
+	{"build.script.compile", "Compile and link", 2},
+	{"build.script.hooks", "Hooks and other", 2},
+	{"build.export", "Image export", 1},
+	{"build.push", "Image push", 1},
+	{"build.other", "Other", 1},
+	{"release", "Release", 0},
+	{"route", "Route", 0},
+}
+
+// printPhases writes the Timings block: one row per phase the release
+// recorded, and nothing when it recorded none.
+func printPhases(w io.Writer, phases map[string]float64) {
+	type row struct{ label, dur string }
+	var rows []row
+	width := 0
+	for _, p := range phaseRows {
+		secs, ok := phases[p.key]
+		if !ok {
+			continue
+		}
+		label := strings.Repeat("  ", p.depth) + p.label
+		rows = append(rows, row{label, phaseDuration(secs)})
+		width = max(width, len(label))
+	}
+	if len(rows) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "Timings")
+	for _, r := range rows {
+		fmt.Fprintf(w, "  %-*s  %s\n", width, r.label, r.dur)
+	}
+}
+
+// phaseDuration reads 100 as "1m 40s" and 11.7 as "11.7s".
+func phaseDuration(secs float64) string {
+	if secs < 59.95 {
+		return fmt.Sprintf("%.1fs", secs)
+	}
+	total := int(secs + 0.5)
+	return fmt.Sprintf("%dm %ds", total/60, total%60)
+}
+
+// printableLog is a stored log as it is safe to print: a build writes what it
+// likes, and whoever reads the log later may not be who ran the build, so
+// escape sequences and control characters never reach their terminal.
+func printableLog(log string) string {
+	lines := strings.SplitAfter(log, "\n")
+	var b strings.Builder
+	for _, line := range lines {
+		text := strings.TrimSuffix(line, "\n")
+		b.WriteString(printable(text))
+		if len(text) != len(line) {
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
+}
+
+func releaseName(d portal.Deploy) string {
+	if d.Version > 0 {
+		return fmt.Sprintf("v%d", d.Version)
+	}
+	return "the deploy that did not become a version"
+}
+
+func releaseOutcome(d portal.Deploy) string {
+	if d.Error != "" {
+		return "failed: " + d.Error
+	}
+	return "succeeded"
 }
 
 func newRollbackCmd(app *App) *cobra.Command {

@@ -50,6 +50,8 @@ type App struct {
 	ProjectProject string
 	// ProjectEnvironment is the environment named by that same file.
 	ProjectEnvironment string
+	// servingMCP is set by "goship mcp": its calls are an agent's, and say so.
+	servingMCP bool
 
 	// orgs is GET /orgs, asked at most once per command: Org and the default
 	// environment both read it. guessNoted says the command already said it
@@ -368,6 +370,9 @@ func (a *App) portalWithToken(token string) *portal.Client {
 	if a.Global.Verbose {
 		opts = append(opts, portal.WithTrace(os.Stderr))
 	}
+	if a.servingMCP {
+		opts = append(opts, portal.AsMCP())
+	}
 	return portal.New(a.Config.Endpoint(), token, opts...)
 }
 
@@ -424,6 +429,8 @@ func NewRoot(version string) *cobra.Command {
 		newDBCmd(app),
 		newDomainsCmd(app),
 		newDomainCmd(app),
+		newWebhooksCmd(app),
+		newWebhookCmd(app),
 		newVolumesCmd(app),
 		newVolumeCmd(app),
 		newEnvironmentsCmd(app),

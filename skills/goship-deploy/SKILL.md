@@ -12,9 +12,44 @@ anything.
 
 Use the `goship_*` MCP tools when they are available; otherwise run the
 `goship` CLI with the same arguments (`references/cli.md` maps one to the
-other). Both need a login: `goship_whoami` or `goship whoami` must succeed. If
-not, ask the user to run `goship login` in a terminal (it opens a browser) and
-wait; never ask for a password.
+other). Both run the `goship` binary on this machine and need a login, so set
+those up first.
+
+## 0. Set up the CLI and the login
+
+Do this yourself; do not send the user away to install anything.
+
+1. **Is the CLI there?** If you have `goship_*` tools, it is. Otherwise run
+   `goship version`. On "command not found", tell the user in one line that
+   the GoShip CLI is missing and you are installing it, then run:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/coffeece/goship/main/install.sh | sh
+   ```
+
+   It verifies the download's checksum and needs no sudo: the binary goes to
+   `/usr/local/bin` when writable, else `~/.local/bin`. Read the last lines:
+   "Installed <dir>/goship" is where it went, and "Add it to your PATH" means
+   that directory is not on the PATH. In that case call it by its full path
+   (`~/.local/bin/goship`) for the rest of the session and tell the user the
+   `export PATH=...` line it printed. Run `goship version` (by that path if
+   needed) to confirm; if the script failed, show its last line and stop.
+   Windows has no script: point the user
+   at <https://github.com/coffeece/goship/releases/latest> and stop.
+2. **Is there a login?** `goship_whoami` or `goship whoami` must succeed. If
+   not, run `goship login` yourself, in the background: it opens the user's
+   browser and prints the address to approve, then exits when they approve.
+   Read its output, show the user the address in case the browser did not
+   open, and wait for it to exit (give up after five minutes). Then run
+   `goship whoami` again. On a machine with no
+   browser, or if it times out, ask the user to run `goship login` in a
+   terminal (in Claude Code: `! goship login`) and wait. Never ask for a
+   password or a token.
+3. **Tools after a fresh install.** The `goship` MCP server could not start
+   before the CLI existed, so this session has no `goship_*` tools: carry on
+   with the CLI, which does everything the tools do. In your final report,
+   tell the user that `/mcp` → `goship` → reconnect (or restarting Claude
+   Code) brings the tools in for next time.
 
 ## 1. Which environment
 
@@ -207,6 +242,12 @@ carries `sslmode=require`. A server that fails to come up carries
 account, and an organization policy blocking public IP on Cloud SQL must be
 disabled by the customer. Fix the cause, then `goship_retry_database_server`.
 
+A server's name is GoShip's label for it: `goship_rename_database_server`
+(`goship db server rename <server> <new-name>`) changes it in any status and
+touches neither the Cloud SQL instance nor the databases on it. Whatever
+still passes the old name (`--server`, a `server` argument, a script) stops
+finding the server, so tell the customer before renaming.
+
 Limits on an own server are the server's, never a plan: its disk (starts at
 10 GB, grows on its own up to a cap, 100 GB by default; `disk_limit_gb` on
 `goship_create_database_server`, 0 means no cap) and its connections. The
@@ -231,7 +272,7 @@ Binding injects `DATABASE_URL`, `DATABASE_HOST/PORT/NAME/USER/PASSWORD`,
 
 The deploy returns the version and the public URL. If the connection drops,
 the release keeps running on GoShip: `goship_list_releases` shows how it
-ended. On failure, the result carries the last lines of the build log; fix
+ended and `goship_get_release_log` reads what it wrote. On failure, the result carries the last lines of the build log; fix
 the cause and deploy again rather than retrying blindly.
 
 ## 6. Verify
@@ -259,6 +300,21 @@ rotate).
 - More units: `goship_scale_app`.
 - Custom domain: `goship_register_domain` → publish the TXT → `goship_verify_domain`
   → `goship_add_app_domain`, then CNAME the hostname to the app's address.
+- Project domains (every new app of an environment gets `<app>[.<subdomain>].<domain>`
+  by itself): `goship_add_project_domain` (the domain must be a domain the
+  organization has verified, or a subdomain of one), then `goship_set_project_domain_environment` with the
+  `environment` and, say, `subdomain: stg` for `<app>.stg.example.com`.
+  The rule needs one wildcard DNS record at the customer's DNS provider, their
+  one manual step: read it from `goship_list_project_domains` (`record_name`
+  CNAME `record_value`, with `dns` saying whether it resolves yet) and quote it
+  to them; the set result repeats it. On a cluster of the customer's own the
+  value may be empty until the first app exists there: list again after the
+  deploy. A rule reaches only apps created after it; `goship_apply_project_domain`
+  gives the host to every app already in the environment that has no host under the rule's suffix,
+  including apps created with `no_domain: true` on purpose, so ask before
+  applying and relay each app it lists as failed. `goship_create_app` takes
+  `no_domain: true` to skip the rule for one app; `goship_unset_project_domain_environment`
+  stops it for new apps.
 - Hide a work-in-progress app: `goship_set_app_visibility` private, then `goship_add_app_access` per person (up to 25; the password is returned once; 5 wrong passwords in a row lock a username for 10 minutes) and hand them the username and password. For your own checks call `goship_get_app_access_token` with `reveal: true` (the default is masked and no header accepts it) and send it as `X-GoShip-Access`. `goship_deploy` creates public apps, so for private from the first deploy call `goship_create_app` with `private: true`, then deploy. Custom domains are covered too. Apps on connected Kubernetes clusters cannot be private yet.
 - Roll back: `goship_rollback` with a version from `goship_list_releases`.
 - One-off commands (migrations): `goship_run`.
@@ -268,6 +324,15 @@ rotate).
   server finishes; list again), `goship_disable_database_extension` turns it
   off while no table uses it. `vector` (pgvector) is always on. Enable them
   before running migrations that depend on them.
+- Database backups (CLI only, no MCP tools yet): GoShip's PostgreSQL takes one
+  backup a day and keeps 7 days; a database on the customer's own server
+  answers with a pointer to point-in-time recovery. `goship db backups <name>`
+  lists them (`--removed` lists databases removed in the last 7 days),
+  `goship db restore <name> --backup <id> --name <new>` restores into a NEW
+  database (the original is untouched; the new one is billed like any other;
+  waits unless `--no-wait`), and `goship db backup-download <name> <id>` saves
+  a `pg_dump` custom-format file (`--file -` for stdout, `--force` to
+  overwrite) restored with `pg_restore --no-owner -d <connection string> <file>`.
 - Environments: a new organization has development (the default), staging
   and production; staging is disabled until enabled, and a disabled
   environment refuses new apps, databases and volumes with a 409 that says so.

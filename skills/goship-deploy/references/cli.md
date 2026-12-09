@@ -6,7 +6,7 @@
 | `goship_list_orgs` | `goship orgs` |
 | `goship_list_projects` | `goship projects` |
 | `goship_list_apps` / `goship_get_app` | `goship apps` / `goship app info <name>` |
-| `goship_create_app` | `goship app create <name> --platform go [--plan p] [--private]` |
+| `goship_create_app` | `goship app create <name> --platform go [--plan p] [--private] [--no-domain]` |
 | `goship_delete_app` | `goship app rm <name>` |
 | `goship_start_app` / `_stop_app` / `_restart_app` | `goship app start\|stop\|restart <name>` |
 | `goship_scale_app` | `goship app scale <name> --units N` |
@@ -17,6 +17,7 @@
 | `goship_get_env` / `goship_set_env` / `goship_unset_env` | `goship env list\|set\|unset -a <app> [--no-restart]` |
 | `goship_deploy` | `goship deploy [dir] [-a app] [--platform p] [--dockerfile f] [--image ref] [--plan p] [--env-file .env] [-m msg]` |
 | `goship_list_releases` / `goship_rollback` | `goship releases -a <app>` / `goship rollback <version> -a <app>` |
+| `goship_get_release_log` | `goship releases log [version] -a <app>` (also prints a Timings block; the tool returns `phases`, seconds per phase) |
 | `goship_logs` | `goship logs -a <app> [-l N] [--source web]` |
 | `goship_run` | `goship run -a <app> [--once] [--isolated] -- <cmd>` |
 | `goship_list_databases` / `goship_get_database` / `goship_database_stats` | `goship dbs` / `goship db info <name>` / `goship db info <name>` (prints the stats too) |
@@ -25,12 +26,18 @@
 | `goship_create_database_server` / `goship_retry_database_server` / `goship_delete_database_server` | `goship db server create --account a --region r [--environment e] [--tier t] [--name n] [--disk-limit GB\|none]` / `goship db server retry <s>` / `goship db server delete <s> [--force]` |
 | `goship_bind_database_server` / `goship_enable_database_server_pitr` | `goship db server bind <s> --environment e` / `goship db server pitr <s> [--yes]` |
 | `goship_list_database_server_sizes` / `goship_resize_database_server` | `goship db server sizes <s>` / `goship db server resize <s> --tier t [--yes]` |
+| `goship_rename_database_server` | `goship db server rename <s> <new-name>` |
 | `goship_set_database_size_limit` / `goship_set_database_server_disk_limit` | `goship db size-limit <name> <size\|none>` / `goship db server disk-limit <s> <GB\|none>` |
 | `goship_bind_database` / `goship_unbind_database` | `goship db bind\|unbind <name> -a <app>` |
 | `goship_list_database_users` / `goship_create_database_user` | `goship db users <name>` / `goship db user-add <name> <user>` |
 | `goship_list_database_extensions` / `goship_enable_database_extension` / `goship_disable_database_extension` | `goship db extensions <name>` / `goship db extension-add <name> <ext>` / `goship db extension-rm <name> <ext>` |
 | `goship_list_domains` / `goship_register_domain` / `goship_verify_domain` / `goship_delete_domain` | `goship domains` / `goship domain register\|verify\|rm` |
 | `goship_add_app_domain` / `goship_remove_app_domain` | `goship domain add\|rm <domain> -a <app>` |
+| `goship_list_webhooks` / `goship_create_webhook` / `goship_delete_webhook` | `goship webhooks` / `goship webhook add <url> --event e [--event e]...` (the signing secret is shown once) / `goship webhook rm <id>` |
+| `goship_ping_webhook` / `goship_list_webhook_deliveries` | `goship webhook ping <id>` / `goship webhook deliveries <id> [-n 20]` |
+| `goship_list_project_domains` / `goship_add_project_domain` / `goship_remove_project_domain` | `goship project domain list\|add\|rm [<domain>]` |
+| `goship_set_project_domain_environment` / `goship_unset_project_domain_environment` | `goship project domain set <domain> --environment e [--subdomain s]` / `goship project domain unset <domain> --environment e` |
+| `goship_apply_project_domain` | `goship project domain apply <domain> --environment e` |
 | `goship_list_environments` | `goship environments` |
 | `goship_enable_environment` / `goship_disable_environment` | `goship environment enable <slug>` / `goship environment disable <slug>` (staging starts disabled; refusals are printed as the API wrote them) |
 | `goship_create_environment` / `goship_delete_environment` | `goship environment create <slug> [--name n] [--cluster c] [--db-server s]` / `goship environment rm <slug>` |
@@ -49,11 +56,23 @@ reconnects an API-key account in place, keeping its clusters), `goship shell`,
 `goship environment use <slug>` (saved per organization and project; the local
 MCP server reads it too).
 
+Database backups are CLI only for now (no MCP tools): `goship db backups
+[<name>] [--removed]` lists the daily backups (kept 7 days; `--removed` lists
+databases removed in the last 7 days), `goship db backup-download [<name>]
+<backup-id> [--removed <id>] [--file <path>|-] [--force]` writes a `pg_dump`
+custom-format archive (restore with `pg_restore --no-owner -d <connection
+string> <file>`; refuses to overwrite without `--force`), and `goship db
+restore [<name>] --backup <id> --name <new> [--removed <id>] [--plan p]
+[--to-environment e] [--no-wait] [--timeout 15m]` creates a new, billed
+database and never touches the original. Only GoShip's PostgreSQL has them.
+
 Scope. Tools that act on an app, a database or a volume (also plans,
 releases, logs, env and `goship_add_app_domain`) act in one environment and
 take `org`, `project` and `environment`; the CLI takes `--org`, `--project`
 and `--environment`. Environments, clusters, cloud accounts, database servers
-and registered domains belong to the organization and take `org` only.
+and registered domains belong to the organization and take `org` only. The
+project domain tools act on the project: they take `org` and `project`, and the
+rule tools an `environment` that is never defaulted.
 `goship apps\|dbs\|volumes -A` lists every environment of every project (no
 tool does that: call the list tool once per environment from
 `goship_list_environments`).
