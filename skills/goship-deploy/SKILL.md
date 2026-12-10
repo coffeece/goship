@@ -178,6 +178,14 @@ than a tag. `--image` cannot be combined with `--platform` or `--dockerfile`;
 `goship.yaml` is read from inside the image. In CI, authenticate with the
 `GOSHIP_TOKEN` environment variable.
 
+The token for a pipeline is a deploy token: `goship_create_deploy_token` with
+the `project` and `environment` the pipeline deploys to (CLI `goship token
+create <name> --deploy --project p --environment e`). It belongs to the
+organization, can only read apps, deploy, roll back, restart, manage env vars
+and run commands inside that scope, and cannot create an app: deploy the app
+once yourself, then hand the pipeline the token. A personal token
+(`goship_create_api_token`) acts as the user everywhere, so keep it out of CI.
+
 The deploy says where it goes (`Deploying to <org>/<project>/<environment>`)
 and its result carries `org`, `project` and `environment`: report them. The
 same app name can live in several environments of a project (each is its own
@@ -376,6 +384,6 @@ rotate).
   until the customer deletes it there.
 
 Destructive tools (`goship_delete_*`, `goship_resize_cluster`,
-`goship_revoke_api_token`) must be confirmed with the user every time. Pass
+`goship_revoke_api_token`, `goship_revoke_deploy_token`) must be confirmed with the user every time. Pass
 `environment` explicitly to the ones that act inside one (`goship_delete_app`,
 `goship_delete_database`, `goship_delete_volume`).
