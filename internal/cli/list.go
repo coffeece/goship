@@ -161,7 +161,7 @@ func (a *App) listPlaces(ctx context.Context, org, only string) ([]place, error)
 		}
 		t := Target{Org: org, Project: p.Slug}
 		if chosen := a.environmentChoice().Chosen(t); chosen != "" {
-			places = append(places, place{Target: Target{Org: org, Project: p.Slug, Environment: chosen}, chosen: true})
+			places = append(places, place{Org: org, Project: p.Slug, Environment: chosen, chosen: true})
 			continue
 		}
 		if envs == nil {
@@ -170,7 +170,7 @@ func (a *App) listPlaces(ctx context.Context, org, only string) ([]place, error)
 			}
 		}
 		for _, e := range envs {
-			places = append(places, place{Target: Target{Org: org, Project: p.Slug, Environment: e}})
+			places = append(places, place{Org: org, Project: p.Slug, Environment: e})
 		}
 	}
 	return places, nil

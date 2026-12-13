@@ -75,12 +75,10 @@ func (e *Error) Error() string {
 // *OperationError in its chain, or "" for a failure the API did not name
 // (one that never reached it, or an API from before codes).
 func ErrorCode(err error) string {
-	var apiErr *Error
-	if errors.As(err, &apiErr) {
+	if apiErr, ok := errors.AsType[*Error](err); ok {
 		return apiErr.Code
 	}
-	var opErr *OperationError
-	if errors.As(err, &opErr) {
+	if opErr, ok := errors.AsType[*OperationError](err); ok {
 		return opErr.Code
 	}
 	return ""
