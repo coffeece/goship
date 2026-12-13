@@ -59,7 +59,7 @@ func (r *registry) databases() {
 			return DBList{Databases: dbs}, err
 		})
 	tool(r, "goship_get_database", "Show one database, including its connection details.", read,
-		func(ctx context.Context, c *portal.Client, t deploy.Target, in DBArg) (*portal.Database, error) {
+		func(ctx context.Context, c *portal.Client, t deploy.Target, in DBArg) (*portal.DatabaseDetail, error) {
 			return c.Database(ctx, t.Org, t.Project, t.Environment, in.Database)
 		})
 	tool(r, "goship_database_stats", "Show a database's size and connection count against its plan's limits.", read,
