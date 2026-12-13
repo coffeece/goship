@@ -87,7 +87,7 @@ func (r *Renderer) table(v any) error {
 	for _, row := range rows {
 		cells := make([]string, len(cols))
 		for i, c := range cols {
-			cells[i] = cell(row.Field(c.index))
+			cells[i] = cell(row.FieldByIndex(c.index))
 		}
 		fmt.Fprintln(w, strings.Join(cells, "\t"))
 	}
@@ -95,7 +95,7 @@ func (r *Renderer) table(v any) error {
 }
 
 type column struct {
-	index  int
+	index  []int
 	header string
 }
 
@@ -103,10 +103,12 @@ func columns(t reflect.Type) []column {
 	if t.Kind() != reflect.Struct {
 		return nil
 	}
+	// VisibleFields also walks the fields of an embedded struct, so a type
+	// that embeds another shows that one's columns too.
 	var cols []column
-	for i := 0; i < t.NumField(); i++ {
-		if tag := t.Field(i).Tag.Get("table"); tag != "" && tag != "-" {
-			cols = append(cols, column{index: i, header: tag})
+	for _, f := range reflect.VisibleFields(t) {
+		if tag := f.Tag.Get("table"); tag != "" && tag != "-" {
+			cols = append(cols, column{index: f.Index, header: tag})
 		}
 	}
 	return cols
