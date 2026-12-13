@@ -108,3 +108,20 @@ func TestSingleStructRendersAsOneRow(t *testing.T) {
 		t.Errorf("want header + one row, got:\n%s", got)
 	}
 }
+
+type appDetail struct {
+	app
+	Secret string `json:"secret"`
+	Region string `json:"region" table:"REGION"`
+}
+
+// A struct that embeds another shows the embedded one's columns first, then
+// its own.
+func TestTableShowsTheColumnsOfAnEmbeddedStruct(t *testing.T) {
+	got := render(t, Table, appDetail{Name: "api", Status: "running", Secret: "hidden", Region: "gru"})
+	lines := strings.Split(strings.TrimSpace(got), "\n")
+	if len(lines) != 2 || strings.Join(strings.Fields(lines[0]), " ") != "NAME STATUS DOMAINS REGION" ||
+		strings.Join(strings.Fields(lines[1]), " ") != "api running - gru" {
+		t.Errorf("table = %q", got)
+	}
+}

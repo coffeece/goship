@@ -9,6 +9,8 @@ import (
 // CLI exposes it as `goship db` rather than a generic service surface.
 const ServicePostgres = "postgresql"
 
+// Database is a database as a listing shows it. It has no place for
+// credentials: those come with the read of one database, DatabaseDetail.
 type Database struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name" table:"NAME"`
@@ -16,8 +18,6 @@ type Database struct {
 	Plan        string    `json:"plan" table:"PLAN"`
 	Description string    `json:"description"`
 	DBName      string    `json:"db_name" table:"DATABASE"`
-	DBUser      string    `json:"db_user"`
-	DBPassword  string    `json:"db_password"`
 	Status      string    `json:"status" table:"STATUS"`
 	Placement   string    `json:"placement" table:"PLACEMENT"`
 	ServerID    string    `json:"server_id,omitempty"`
@@ -26,6 +26,15 @@ type Database struct {
 	// BillingStartsAt is when billing starts for a database an invited trial
 	// holds unbilled; absent otherwise.
 	BillingStartsAt *time.Time `json:"billing_starts_at,omitempty"`
+}
+
+// DatabaseDetail is one database with the master user and password to
+// connect to it. The API sends them to whoever may develop in the project,
+// and leaves them out for a viewer.
+type DatabaseDetail struct {
+	Database
+	DBUser     string `json:"db_user,omitempty"`
+	DBPassword string `json:"db_password,omitempty"`
 }
 
 type DatabaseStats struct {
@@ -55,8 +64,8 @@ func (c *Client) Databases(ctx context.Context, org, project, env string) ([]Dat
 	return dbs, c.get(ctx, envPath(org, project, env, "/databases"), &dbs)
 }
 
-func (c *Client) Database(ctx context.Context, org, project, env, name string) (*Database, error) {
-	var db Database
+func (c *Client) Database(ctx context.Context, org, project, env, name string) (*DatabaseDetail, error) {
+	var db DatabaseDetail
 	return &db, c.get(ctx, dbPath(org, project, env, name), &db)
 }
 

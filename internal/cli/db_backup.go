@@ -3,7 +3,6 @@ package cli
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -368,7 +367,7 @@ func newDBRestoreCmd(app *App) *cobra.Command {
 			return err
 		}
 		if app.Global.Output == render.JSON {
-			return renderRestoreWithoutPassword(app, res)
+			return app.Renderer().Render(res)
 		}
 
 		short := b.ID[:min(8, len(b.ID))]
@@ -468,21 +467,4 @@ func waitForRestore(cmd *cobra.Command, c *portal.Client, t Target, env, name st
 		case <-time.After(restorePollInterval):
 		}
 	}
-}
-
-// renderRestoreWithoutPassword prints the API's answer with database.db_password
-// removed altogether.
-func renderRestoreWithoutPassword(app *App, res *portal.RestoreResult) error {
-	raw, err := json.Marshal(res)
-	if err != nil {
-		return err
-	}
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return err
-	}
-	if db, ok := doc["database"].(map[string]any); ok {
-		delete(db, "db_password")
-	}
-	return app.Renderer().Render(doc)
 }
