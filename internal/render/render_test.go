@@ -118,7 +118,7 @@ type appDetail struct {
 // A struct that embeds another shows the embedded one's columns first, then
 // its own.
 func TestTableShowsTheColumnsOfAnEmbeddedStruct(t *testing.T) {
-	got := render(t, Table, appDetail{app: app{Name: "api", Status: "running"}, Secret: "hidden", Region: "gru"})
+	got := render(t, Table, appDetail{Name: "api", Status: "running", Secret: "hidden", Region: "gru"})
 	lines := strings.Split(strings.TrimSpace(got), "\n")
 	if len(lines) != 2 || strings.Join(strings.Fields(lines[0]), " ") != "NAME STATUS DOMAINS REGION" ||
 		strings.Join(strings.Fields(lines[1]), " ") != "api running - gru" {
