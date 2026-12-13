@@ -292,8 +292,7 @@ func (r *pollRetrier) retry(err error) bool {
 func (r *pollRetrier) ok() { r.failed = 0 }
 
 func transient(err error) bool {
-	var apiErr *portal.Error
-	if errors.As(err, &apiErr) {
+	if apiErr, ok := errors.AsType[*portal.Error](err); ok {
 		return apiErr.Status >= 500
 	}
 	var netErr net.Error

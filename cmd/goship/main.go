@@ -20,8 +20,7 @@ func main() {
 
 	if err := root.Execute(); err != nil {
 		// The command already said why; only its status is left.
-		var code cli.ExitCode
-		if errors.As(err, &code) {
+		if code, ok := errors.AsType[cli.ExitCode](err); ok {
 			os.Exit(int(code))
 		}
 		fmt.Fprintln(os.Stderr, "Error:", err)
