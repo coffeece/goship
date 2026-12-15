@@ -78,19 +78,35 @@ func TestClusterCreateNeedsExactlyOnePath(t *testing.T) {
 		{"--cloud", "acme-do", "--kubeconfig", "kc"},
 	} {
 		_, err := run(t, "", append([]string{"cluster", "create", "n1"}, args...)...)
-		if err == nil || err.Error() != "pass exactly one of --cloud, --host or --kubeconfig" {
+		if err == nil || err.Error() != "pass exactly one of --cloud or --host" {
 			t.Errorf("%v: got %v", args, err)
 		}
 	}
 }
 
-// A Kubernetes cluster you already run connects with its kubeconfig.
-func TestClusterCreateKubeconfigSendsTheFile(t *testing.T) {
+// Connecting a Kubernetes cluster is coming soon: the help offers only the
+// two ways that work.
+func TestClusterCreateHelpOffersNoKubeconfig(t *testing.T) {
+	for _, args := range [][]string{{"cluster", "create", "--help"}, {"cluster", "--help"}} {
+		out, err := run(t, "", args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.ToLower(out), "kubeconfig") || !strings.Contains(out, "--host") {
+			t.Errorf("%v:\n%s", args, out)
+		}
+	}
+}
+
+// The hidden --kubeconfig still reaches the API, whose refusal is printed as
+// it wrote it.
+func TestClusterCreateHiddenKubeconfigGetsTheAPIAnswer(t *testing.T) {
 	kubeconfig := filepath.Join(t.TempDir(), "config")
 	if err := os.WriteFile(kubeconfig, []byte("apiVersion: v1\nkind: Config\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
+	const refusal = "connecting an existing Kubernetes cluster is coming soon: connect a server over SSH or create a cluster on a cloud account"
 	var body map[string]any
 	var gotPath string
 	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
@@ -99,22 +115,20 @@ func TestClusterCreateKubeconfigSendsTheFile(t *testing.T) {
 			return
 		}
 		gotPath = r.URL.Path
-		json.NewDecoder(r.Body).Decode(&body)                              //nolint:errcheck
-		w.Write([]byte(`{"id":"k1","name":"k1","status":"provisioning"}`)) //nolint:errcheck
+		json.NewDecoder(r.Body).Decode(&body) //nolint:errcheck
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error":"` + refusal + `","code":"invalid_request"}`)) //nolint:errcheck
 	})
 
-	out, err := run(t, "", "cluster", "create", "k1", "--kubeconfig", kubeconfig, "--no-wait")
-	if err != nil {
-		t.Fatal(err)
+	_, err := run(t, "", "cluster", "create", "k1", "--kubeconfig", kubeconfig, "--no-wait")
+	if err == nil || err.Error() != refusal {
+		t.Fatalf("err = %v", err)
 	}
 	if gotPath != "/api/v1/orgs/acme/clusters" || body["type"] != "kubernetes" || body["kubeconfig"] != "apiVersion: v1\nkind: Config\n" {
 		t.Errorf("request = %s %v", gotPath, body)
 	}
 	if _, ok := body["ssh_key"]; ok {
 		t.Errorf("a kubeconfig cluster sends no SSH fields: %v", body)
-	}
-	if !strings.Contains(out, "Creating cluster k1 on your Kubernetes cluster") {
-		t.Errorf("output = %q", out)
 	}
 }
 
