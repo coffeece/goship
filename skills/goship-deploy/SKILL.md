@@ -379,16 +379,18 @@ rotate).
   its message as is. Provisioning goes on in the background;
   `goship_get_cluster` shows its stage. Pass `environments` (slugs from
   `goship_list_environments`) to point existing environments at the cluster,
-  so no second call is needed; they run on it once it is active. A new
-  environment gets the cluster with `goship_create_environment`.
+  so no second call is needed; they run on it once it is active. Left out, it
+  takes every environment with no working cluster. A new environment gets the
+  cluster with `goship_create_environment`.
 - A cluster that is too small: `goship_list_cluster_sizes` shows the options,
   `goship_resize_cluster` applies one. It restarts the machine, so every app on
   it is down for a few minutes; confirm with the user first. Apps keep their
   plans, so to give one app more CPU or memory change its plan instead
   (`goship_set_app_plan`).
-- `goship_delete_cluster` is refused while apps, volumes or environments still
-  use the cluster; `destroy_server` also destroys the machine at the cloud
-  provider.
+- `goship_delete_cluster` is refused while apps, databases or volumes still use
+  the cluster; the environments that pointed at it go back to the
+  organization's starting cluster (possibly none). `destroy_server` also
+  destroys the machine at the cloud provider.
 - Removing a database server: delete its databases first
   (`goship_delete_database` drops the data on any server), then
   `goship_delete_database_server` removes the Cloud SQL instance from the
