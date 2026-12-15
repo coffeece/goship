@@ -1,11 +1,14 @@
 package mcptools
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // clustersAPI is an organization with GoShip's shared cluster, one machine of
@@ -83,7 +86,7 @@ func TestClusterToolsResolveTheName(t *testing.T) {
 	}
 }
 
-// goship_create_cluster has the CLI's three ways in, and takes exactly one.
+// goship_create_cluster has the CLI's two ways in, and takes exactly one.
 func TestCreateClusterPaths(t *testing.T) {
 	var posted []string
 	url := clustersAPI(t, func(r *http.Request, body string) {
@@ -104,10 +107,8 @@ func TestCreateClusterPaths(t *testing.T) {
 			`{"name":"edge","type":"vps","host":"203.0.113.7","port":22,"ssh_user":"root","ssh_key":"KEY"}`},
 		{"ssh host with port and user", map[string]any{"name": "edge", "host": "203.0.113.7", "port": 2222, "ssh_user": "ubuntu", "ssh_key": "KEY"},
 			`{"name":"edge","type":"vps","host":"203.0.113.7","port":2222,"ssh_user":"ubuntu","ssh_key":"KEY"}`},
-		{"environments", map[string]any{"name": "edge", "kubeconfig": "k", "environments": []string{"development", "production"}},
-			`{"name":"edge","type":"kubernetes","kubeconfig":"k","environments":["development","production"]}`},
-		{"kubeconfig", map[string]any{"name": "edge", "kubeconfig": "apiVersion: v1\n"},
-			`{"name":"edge","type":"kubernetes","kubeconfig":"apiVersion: v1\n"}`},
+		{"environments", map[string]any{"name": "edge", "host": "203.0.113.7", "ssh_key": "KEY", "environments": []string{"development", "production"}},
+			`{"name":"edge","type":"vps","host":"203.0.113.7","port":22,"ssh_user":"root","ssh_key":"KEY","environments":["development","production"]}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			posted = nil
@@ -127,10 +128,10 @@ func TestCreateClusterPaths(t *testing.T) {
 		name, want string
 		args       map[string]any
 	}{
-		{"no path", "exactly one of cloud_account, host or kubeconfig", map[string]any{"name": "edge"}},
-		{"two paths", "exactly one of cloud_account, host or kubeconfig", map[string]any{"name": "edge", "host": "h", "ssh_key": "K", "kubeconfig": "k"}},
+		{"no path", "exactly one of cloud_account or host", map[string]any{"name": "edge"}},
+		{"two paths", "exactly one of cloud_account or host", map[string]any{"name": "edge", "host": "h", "ssh_key": "K", "cloud_account": "prod-do"}},
 		{"region without a cloud account", "region only applies with cloud_account", map[string]any{"name": "edge", "host": "h", "ssh_key": "K", "region": "nyc3"}},
-		{"ssh user without a host", "ssh_user only applies with host", map[string]any{"name": "edge", "kubeconfig": "k", "ssh_user": "u"}},
+		{"ssh user without a host", "ssh_user only applies with host", map[string]any{"name": "edge", "cloud_account": "prod-do", "ssh_user": "u"}},
 		{"cloud without a size", "size is required with cloud_account (goship_list_cloud_sizes)", map[string]any{"name": "edge", "cloud_account": "prod-do", "region": "nyc3"}},
 		{"cloud without a region", "region is required with cloud_account (goship_list_cloud_regions)", map[string]any{"name": "edge", "cloud_account": "prod-do", "size": "s"}},
 		{"host without a key", "ssh_key is required with host", map[string]any{"name": "edge", "host": "h"}},
@@ -142,6 +143,52 @@ func TestCreateClusterPaths(t *testing.T) {
 				t.Errorf("isError=%v %q, posted %v; want %q", res.IsError, text(res), posted, c.want)
 			}
 		})
+	}
+}
+
+// Connecting a Kubernetes cluster is coming soon: the tool neither offers a
+// kubeconfig nor sends one.
+func TestCreateClusterTakesNoKubeconfig(t *testing.T) {
+	tl := toolsByName(t, Options{})["goship_create_cluster"]
+	if tl == nil {
+		t.Fatal("goship_create_cluster is not registered")
+	}
+	if _, ok := properties(t, tl)["kubeconfig"]; ok || strings.Contains(strings.ToLower(tl.Description), "kubeconfig") {
+		t.Errorf("description %q, schema %s", tl.Description, schema(t, tl))
+	}
+
+	var posted []string
+	url := clustersAPI(t, func(r *http.Request, body string) {
+		posted = append(posted, body)
+	})
+	cs := session(t, fakeClients{url: url, token: "tok", org: "acme"}, Options{})
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "goship_create_cluster",
+		Arguments: map[string]any{"name": "edge", "kubeconfig": "apiVersion: v1\n"}})
+	if err == nil && !res.IsError || len(posted) != 0 {
+		t.Errorf("err = %v, result = %v, posted %v", err, res, posted)
+	}
+}
+
+// A new cluster on an account of a provider that is coming soon is the API's
+// to refuse; its answer comes back as it wrote it.
+func TestCreateClusterReturnsTheAPIRefusal(t *testing.T) {
+	const refusal = "Hetzner Cloud is coming soon: a new cluster cannot be created on it yet"
+	url := api(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/orgs/acme/cloud-accounts":
+			w.Write([]byte(`[{"id":"acc-hz","provider":"hetzner","label":"hz-prod"}]`)) //nolint:errcheck
+		case "POST /api/v1/orgs/acme/clusters":
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":"` + refusal + `","code":"invalid_request"}`)) //nolint:errcheck
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	cs := session(t, fakeClients{url: url, token: "tok", org: "acme"}, Options{})
+	res := call(t, cs, "goship_create_cluster", map[string]any{"name": "edge", "cloud_account": "hz-prod", "region": "fsn1", "size": "cx22"})
+	if !res.IsError || !strings.HasPrefix(text(res), refusal+"\n") || lastLine(text(res)) != "code: invalid_request" {
+		t.Errorf("isError=%v %q", res.IsError, text(res))
 	}
 }
 

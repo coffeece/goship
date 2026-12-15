@@ -110,9 +110,9 @@ staging is opt-in and stays disabled until an organization admin enables it
 dashboard).
 A disabled environment refuses new apps, databases and volumes, and the CLI
 prints the API's refusal as is. An environment is where its apps run — on
-GoShip's shared cluster, or on a cluster of your own (a machine, or a Kubernetes
-cluster) — so staging can live on different hardware without becoming a second
-project.
+GoShip's shared cluster, or on a cluster of your own (a machine you run, or one
+GoShip creates on your cloud account) — so staging can live on different
+hardware without becoming a second project.
 
 ```
 $ goship environments
@@ -161,14 +161,17 @@ within the trial's allowance; `goship app create`, `goship app plan`,
 `goship deploy` and `goship db create` say when billing starts.
 
 `goship plans --kind database` lists database plans. Clusters belong to the
-organization, and there are three ways to add one:
+organization, and there are two ways to add one:
 
 ```sh
 goship cluster create acme-vps --cloud my-account --region <region> --size <size>   # a new machine on a connected cloud account
 goship cluster create acme-vps --host 203.0.113.7 --ssh-key ~/.ssh/id_ed25519       # a machine you already run, over SSH
-goship cluster create acme-k8s --kubeconfig ./kubeconfig                            # a Kubernetes cluster you already run
 goship cluster create acme-vps --cloud my-account --region <region> --size <size> --environment development,production   # and run those environments on it once it is active
 ```
+
+A cloud account is DigitalOcean, AWS or Google Cloud (`goship cloud connect
+<provider>`). Hetzner Cloud and Latitude.sh are coming soon, and so is
+connecting a Kubernetes cluster you already run.
 
 `goship clusters` lists them, and `goship cluster info|sizes|resize|rm` manage
 one. A cluster you create is billed monthly by size; apps on it are not billed
@@ -196,8 +199,8 @@ belong to the organization too: they take no project.
 | `goship volume create\|info\|bind\|unbind\|rm` | persistent disks, on a cluster of your own |
 | `goship environments` / `goship environment use\|create\|enable\|disable\|rm <slug>` | list the organization's environments, the cluster each runs on and whether it is enabled / choose one for this project / add one for every project (`--cluster`, `--db-server`) / allow or stop new work in one (staging starts disabled) / delete one nothing is left in |
 | `goship clusters [-A]` | list the clusters the organization can use, its own and GoShip's shared one; `--all` spans every organization you belong to |
-| `goship cluster create\|info\|sizes\|resize\|rm` | your own machines and Kubernetes clusters: `create` provisions a machine on a connected cloud (`--cloud --region --size`), connects one over SSH (`--host --ssh-key`) or connects a Kubernetes cluster (`--kubeconfig`); `--environment <slug>` (repeatable) points existing environments at the new cluster; `resize` changes the size of one GoShip created |
-| `goship cloud providers\|connect\|list\|regions\|sizes\|disconnect` | the cloud accounts your clusters and database servers run on, shared by the whole organization — AWS connects with `--role-arn` or `--access-keys-stdin`; `connect <provider> --account <id>` replaces the key of an API-key account in place |
+| `goship cluster create\|info\|sizes\|resize\|rm` | your own clusters: `create` provisions a machine on a connected cloud (`--cloud --region --size`) or connects one over SSH (`--host --ssh-key`); `--environment <slug>` (repeatable) points existing environments at the new cluster; `resize` changes the size of one GoShip created |
+| `goship cloud providers\|connect\|list\|regions\|sizes\|disconnect` | the cloud accounts your clusters and database servers run on, shared by the whole organization: DigitalOcean, AWS and Google Cloud (Hetzner Cloud and Latitude.sh are coming soon) — AWS connects with `--role-arn` or `--access-keys-stdin`; `connect <provider> --account <id>` replaces the key of an API-key account already connected, in place |
 | `goship plans [--kind app\|database]` | what you can choose in the environment: priced on GoShip's cluster, sizes on your own |
 | `goship releases` / `goship rollback` | deploy history |
 | `goship releases log [version]` | what a deploy or rollback wrote, e.g. to see why it failed, with a Timings block of how long each phase took (build, release, route) |
@@ -233,9 +236,8 @@ own machines are managed as clusters that environments run on.
 - `goship node …` and `goship nodes` are now `goship cluster …` and
   `goship clusters`. The old names print a pointer to the new ones on stderr
   and exit with status 2. `cluster create` takes `--cloud` (with `--region` and
-  `--size`), `--host` (with `--ssh-key`) or `--kubeconfig`, plus an optional
-  repeatable `--environment <slug>` that points existing environments at the
-  new cluster.
+  `--size`) or `--host` (with `--ssh-key`), plus an optional repeatable
+  `--environment <slug>` that points existing environments at the new cluster.
 - `--node` is gone from every command, and so is `node:` in `goship.yml` (it is
   ignored, with a warning). The environment decides where an app runs: choose
   it with `--environment`, `environment:` in `goship.yml`, `GOSHIP_ENVIRONMENT`
@@ -402,9 +404,9 @@ before any of those. The project domain tools
 environment of a rule themselves. Environments, clusters, cloud accounts and database servers
 belong to the organization (`goship_list_environments`, `goship_list_clusters`,
 `goship_create_cluster`…) and take `org` only. A tool that deletes something
-should be given `environment` explicitly. `goship_create_cluster` takes SSH keys
-and kubeconfigs as contents; connect those from the terminal instead
-(`goship cluster create --host … --ssh-key <path>`, `--kubeconfig <path>`).
+should be given `environment` explicitly. `goship_create_cluster` takes an SSH key
+as its contents; connect a machine from the terminal instead
+(`goship cluster create --host … --ssh-key <path>`).
 
 If the server does not connect, check that `goship version` works in the shell
 the client was started from. "not logged in" means `goship login` has not been

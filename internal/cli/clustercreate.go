@@ -46,11 +46,10 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "create <name>",
-		Short: "Create a cluster: --cloud provisions a machine on a connected account, --host connects one you have, --kubeconfig a Kubernetes cluster",
-		Long: "Creates a cluster in one of three ways: by provisioning a fresh machine on a\n" +
-			"connected cloud account (--cloud), by connecting a machine you already run\n" +
-			"(--host), or by connecting a Kubernetes cluster you already run\n" +
-			"(--kubeconfig). Exactly one of the three is required.\n\n" +
+		Short: "Create a cluster: --cloud provisions a machine on a connected account, --host connects one you have",
+		Long: "Creates a cluster in one of two ways: by provisioning a fresh machine on a\n" +
+			"connected cloud account (--cloud), or by connecting a machine you already\n" +
+			"run over SSH (--host). Exactly one of the two is required.\n\n" +
 			"With --cloud on a terminal, a missing --region or --size is asked for\n" +
 			"interactively from the account's live catalog; piped in or scripted, both\n" +
 			"must be passed.\n\n" +
@@ -183,6 +182,9 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 	f.StringVar(&sshUser, "ssh-user", "root", "SSH user")
 	f.StringVar(&sshKeyFile, "ssh-key", "", "path to a private key with access to the host")
 	f.StringVar(&kubeconfig, "kubeconfig", "", "path to the kubeconfig of a Kubernetes cluster you already have")
+	// Connecting a Kubernetes cluster is coming soon; whoever still passes
+	// the flag gets the API's answer.
+	_ = f.MarkHidden("kubeconfig")
 	f.StringSliceVar(&environments, "environment", nil, "slug of an existing environment to run on the new cluster once it is active (repeatable or comma-separated)")
 	f.BoolVar(&noWait, "no-wait", false, "return once the cluster is requested, without following provisioning")
 	f.DurationVar(&timeout, "timeout", 30*time.Minute, "how long to follow provisioning before giving up; 0 follows until it ends (the cluster keeps provisioning either way)")
@@ -231,7 +233,7 @@ func createPath(cmd *cobra.Command) (string, error) {
 		}
 	}
 	if len(chosen) != 1 {
-		return "", errors.New("pass exactly one of --cloud, --host or --kubeconfig")
+		return "", errors.New("pass exactly one of --cloud or --host")
 	}
 	for _, p := range createPaths {
 		if p.flag == chosen[0] {

@@ -169,6 +169,41 @@ func TestCloudConnectSoonProviderErrors(t *testing.T) {
 	}
 }
 
+// A provider that is coming soon takes no new account, but one connected
+// before keeps working: --account sends its new key to the API.
+func TestCloudConnectSoonProviderStillReconnectsAnAccount(t *testing.T) {
+	var body map[string]any
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/cloud/providers":
+			w.Write([]byte(`[{"name":"hetzner","label":"Hetzner Cloud","kind":"api_key","status":"soon"}]`)) //nolint:errcheck
+		case "GET /api/v1/orgs/acme/cloud-accounts":
+			w.Write([]byte(`[{"id":"acc-1","provider":"hetzner","label":"hz-prod"}]`)) //nolint:errcheck
+		case "POST /api/v1/orgs/acme/cloud-accounts":
+			json.NewDecoder(r.Body).Decode(&body)                                    //nolint:errcheck
+			w.Write([]byte(`{"id":"acc-1","provider":"hetzner","label":"hz-prod"}`)) //nolint:errcheck
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	})
+
+	_, err := run(t, "hz-new\n", "cloud", "connect", "hetzner", "--api-key-stdin")
+	if err == nil || err.Error() != "Hetzner Cloud is coming soon: a new account cannot be connected yet" || body != nil {
+		t.Fatalf("a new account: err = %v, body = %v", err, body)
+	}
+
+	out, err := run(t, "hz-new\n", "cloud", "connect", "hetzner", "--api-key-stdin", "--account", "hz-prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body["account_id"] != "acc-1" || body["api_key"] != "hz-new" {
+		t.Errorf("body = %v", body)
+	}
+	if !strings.Contains(out, "Connected") {
+		t.Errorf("output = %q", out)
+	}
+}
+
 func TestCloudConnectUnavailableProviderErrors(t *testing.T) {
 	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
