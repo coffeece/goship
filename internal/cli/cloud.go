@@ -133,7 +133,10 @@ func newCloudConnectCmd(app *App) *cobra.Command {
 		}
 		switch p.Status {
 		case "soon":
-			return fmt.Errorf("%s is coming soon", p.Label)
+			// An account connected before still reconnects; the API decides.
+			if accountRef == "" {
+				return fmt.Errorf("%s is coming soon: a new account cannot be connected yet", p.Label)
+			}
 		case "unavailable":
 			return fmt.Errorf("%s is not available right now on this GoShip; ask the operator", p.Label)
 		}
