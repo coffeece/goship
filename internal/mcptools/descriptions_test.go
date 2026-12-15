@@ -18,7 +18,7 @@ func TestNoToolPromisesTheSharedClusterAsADefault(t *testing.T) {
 		"goship_create_environment": "It starts on the organization's starting cluster (GoShip's shared one where the organization has it, else none until a cluster is added) and GoShip's PostgreSQL unless cluster and db_server name the organization's own.",
 		"goship_create_cluster":     "omitted, every environment with no working cluster is pointed at it",
 		"goship_delete_cluster":     "Disconnect a cluster; refused while apps, databases or volumes still use it. The environments that pointed at it go back to the organization's starting cluster. With destroy_server ",
-		"goship_list_plans":         "An environment with no cluster answers no_cluster: a cluster must be added first.",
+		"goship_list_plans":         "App plans of an environment with no cluster answer no_cluster: a cluster must be added first.",
 	}
 	schemas := map[[2]string]string{
 		{"goship_create_cluster", "environments"}: "omitted: every environment with no working cluster",

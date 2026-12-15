@@ -305,6 +305,9 @@ func TestEnvironmentsShowADashForNoCluster(t *testing.T) {
 	if len(envs) != 1 || envs[0]["cluster_name"] != "" {
 		t.Errorf("json = %v, want cluster_name \"\"", envs)
 	}
+	if envs[0]["needs_cluster"] != true {
+		t.Errorf("json = %v, want the API's needs_cluster passed through", envs)
+	}
 }
 
 // An organization may have no shared cluster, so the help names the
