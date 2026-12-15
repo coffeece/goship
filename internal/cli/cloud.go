@@ -110,6 +110,8 @@ func newCloudConnectCmd(app *App) *cobra.Command {
 			"machines on it. An OAuth provider opens the browser; an API-key provider\n" +
 			"reads the key from stdin (--api-key-stdin) or prompts for it, and --account\n" +
 			"replaces the key of an account already connected, keeping its clusters.\n" +
+			"A provider that is coming soon (see `goship cloud providers`) takes no new\n" +
+			"account; --account still reconnects one connected before.\n" +
 			"AWS with no flags opens the console with the GoShip stack prefilled and waits for it\n" +
 			"(when this GoShip supports it); otherwise it connects through an IAM role (--role-arn,\n" +
 			"or a guided flow in a terminal) or, as a fallback, access keys read from stdin (--access-keys-stdin).\n" +
