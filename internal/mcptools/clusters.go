@@ -30,7 +30,7 @@ type CreateClusterArgs struct {
 	Port         int      `json:"port,omitempty" jsonschema:"SSH port, default 22"`
 	SSHUser      string   `json:"ssh_user,omitempty" jsonschema:"SSH user, default root"`
 	SSHKey       string   `json:"ssh_key,omitempty" jsonschema:"the private key itself (not a path) with access to the host"`
-	Environments []string `json:"environments,omitempty" jsonschema:"slugs of existing environments that will run on the new cluster once it is active (goship_list_environments)"`
+	Environments []string `json:"environments,omitempty" jsonschema:"slugs of existing environments that will run on the new cluster once it is active (goship_list_environments); omitted: every environment with no working cluster"`
 }
 
 type ClusterSizeList struct {
@@ -48,7 +48,7 @@ type DeleteClusterArgs struct {
 }
 
 func (r *registry) clusters() {
-	orgTool(r, "goship_list_clusters", "List the clusters the organization can run environments on, with their status: its own (machines and Kubernetes clusters it created or connected) and GoShip's shared cluster (shared=true).", read,
+	orgTool(r, "goship_list_clusters", "List the clusters the organization can run environments on, with their status: its own (machines and Kubernetes clusters it created or connected) and, where the organization has it, GoShip's shared cluster (shared=true).", read,
 		func(ctx context.Context, c *portal.Client, org string, _ OrgArg) (ClusterList, error) {
 			cl, err := c.Clusters(ctx, org)
 			return ClusterList{Clusters: cl}, err
@@ -61,7 +61,7 @@ func (r *registry) clusters() {
 			}
 			return c.Cluster(ctx, org, id)
 		})
-	orgTool(r, "goship_create_cluster", "Create a cluster an environment can run on, in one of two ways: provision a new machine on a connected cloud account (cloud_account, region, size), or connect a machine the customer already runs over SSH (host, ssh_key). Pass exactly one. Connecting a Kubernetes cluster the customer already runs is coming soon. Provisioning continues in the background; goship_get_cluster shows its stage. Clusters are billed monthly. An environment runs on it once goship_create_environment names it, or pass environments to point existing ones at it.", write,
+	orgTool(r, "goship_create_cluster", "Create a cluster an environment can run on, in one of two ways: provision a new machine on a connected cloud account (cloud_account, region, size), or connect a machine the customer already runs over SSH (host, ssh_key). Pass exactly one. Connecting a Kubernetes cluster the customer already runs is coming soon. Provisioning continues in the background; goship_get_cluster shows its stage. Clusters are billed monthly. An environment runs on it once goship_create_environment names it, or pass environments to point existing ones at it; omitted, every environment with no working cluster is pointed at it.", write,
 		func(ctx context.Context, c *portal.Client, org string, in CreateClusterArgs) (*portal.Cluster, error) {
 			req, err := clusterRequest(in)
 			if err != nil {
@@ -96,7 +96,7 @@ func (r *registry) clusters() {
 			}
 			return msgf("Cluster %s is resizing to %s. goship_get_cluster shows its stage.", in.Cluster, in.Size)
 		})
-	orgTool(r, "goship_delete_cluster", "Disconnect a cluster; refused while apps, volumes or environments still use it. With destroy_server the machine at the cloud provider is destroyed too.", destructive,
+	orgTool(r, "goship_delete_cluster", "Disconnect a cluster; refused while apps, databases or volumes still use it. The environments that pointed at it go back to the organization's starting cluster. With destroy_server the machine at the cloud provider is destroyed too.", destructive,
 		func(ctx context.Context, c *portal.Client, org string, in DeleteClusterArgs) (Message, error) {
 			id, err := deploy.ResolveCluster(ctx, c, org, in.Cluster)
 			if err != nil {

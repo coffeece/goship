@@ -97,12 +97,21 @@ the server selected, so the environment you get without the argument may not
 be the default it marks: pass `environment` explicitly whenever the user named
 one, and always before a destructive tool.
 
-An environment runs on a cluster: GoShip's shared one (apps are billed per
-unit by plan) or one of the organization's own, a machine the user runs or one
-GoShip created on a connected cloud account (apps there are not billed).
+An environment runs on a cluster: GoShip's shared one, for organizations that
+have it (apps are billed per unit by plan), or one of the organization's own, a
+machine the user runs or one GoShip created on a connected cloud account (apps
+there are not billed).
 Clusters are an organization admin's concern; never choose one for a deploy.
 `goship_list_clusters` is only for explaining where an environment runs (the
 cluster named in `goship_list_environments`).
+
+**The organization has no cluster.** A tool answering `no_cluster`, or
+`goship_list_environments` showing no cluster for the environment, means
+nothing can be deployed there yet. Tell the person in one line, quote the API's
+sentence with its link, and offer to add a cluster with `goship_create_cluster`
+(a server they already have, over SSH, or a connected cloud account). Create
+it only with their go-ahead and after naming the size and the monthly price.
+Never fall back to another environment.
 
 ## 2. Read the project
 
@@ -350,7 +359,8 @@ rotate).
   that still holds something. Show the refusal text to the user as is.
   `goship_create_environment` adds one to every project of the
   organization (`cluster` and `db_server` put it on the organization's own
-  cluster and database server; omitted, GoShip's shared ones).
+  cluster and database server; omitted, the organization's starting cluster
+  (possibly none) and GoShip's PostgreSQL).
   `goship_delete_environment` is refused while any project still holds apps,
   databases or volumes in it.
 - Clusters, only when the user asks (creating one is billed monthly: name the

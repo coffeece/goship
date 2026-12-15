@@ -110,9 +110,9 @@ staging is opt-in and stays disabled until an organization admin enables it
 dashboard).
 A disabled environment refuses new apps, databases and volumes, and the CLI
 prints the API's refusal as is. An environment is where its apps run — on
-GoShip's shared cluster, or on a cluster of your own (a machine you run, or one
-GoShip creates on your cloud account) — so staging can live on different
-hardware without becoming a second project.
+GoShip's shared cluster where the organization has it, or on a cluster of your
+own (a machine you run, or one GoShip creates on your cloud account) — so
+staging can live on different hardware without becoming a second project.
 
 ```
 $ goship environments
@@ -144,10 +144,10 @@ something stop and ask for `--environment`; listings and `goship app info` use
 development and say so on stderr. `goship init` writes `environment:` into
 `goship.yml` only when the one selected is not the organization's default.
 
-Plans come from the environment's cluster. On GoShip's shared cluster they
-carry a price; on a cluster of your own they are sizes, nothing there is billed
-by plan, and the cluster decides which are available and which applies when you
-name none:
+Plans come from the environment's cluster. On GoShip's shared cluster, where
+the organization has it, they carry a price; on a cluster of your own they are
+sizes, nothing there is billed by plan, and the cluster decides which are
+available and which applies when you name none:
 
 ```
 $ goship plans
@@ -198,10 +198,10 @@ belong to the organization too: they take no project.
 | `goship webhooks [-A]` / `goship webhook add\|events\|ping\|deliveries\|rm` | URLs told about deploys and app events, for the owner and admins: `add <url> --event deploy.failed` (or `--event all`) prints the signing secret once; `ping <id>` sends a test event and `deliveries <id>` shows how each one went (MCP: `goship_list_webhooks`, `goship_create_webhook`, `goship_ping_webhook`, `goship_list_webhook_deliveries`, `goship_delete_webhook`) |
 | `goship volume create\|info\|bind\|unbind\|rm` | persistent disks, on a cluster of your own |
 | `goship environments` / `goship environment use\|create\|enable\|disable\|rm <slug>` | list the organization's environments, the cluster each runs on and whether it is enabled / choose one for this project / add one for every project (`--cluster`, `--db-server`) / allow or stop new work in one (staging starts disabled) / delete one nothing is left in |
-| `goship clusters [-A]` | list the clusters the organization can use, its own and GoShip's shared one; `--all` spans every organization you belong to |
+| `goship clusters [-A]` | list the clusters the organization can use: its own and, where the organization has it, GoShip's shared one; `--all` spans every organization you belong to |
 | `goship cluster create\|info\|sizes\|resize\|rm` | your own clusters: `create` provisions a machine on a connected cloud (`--cloud --region --size`) or connects one over SSH (`--host --ssh-key`); `--environment <slug>` (repeatable) points existing environments at the new cluster; `resize` changes the size of one GoShip created |
 | `goship cloud providers\|connect\|list\|regions\|sizes\|disconnect` | the cloud accounts your clusters and database servers run on, shared by the whole organization: DigitalOcean, AWS and Google Cloud (Hetzner Cloud and Latitude.sh are coming soon) — AWS connects with `--role-arn` or `--access-keys-stdin`; `connect <provider> --account <id>` replaces the key of an API-key account already connected, in place |
-| `goship plans [--kind app\|database]` | what you can choose in the environment: priced on GoShip's cluster, sizes on your own |
+| `goship plans [--kind app\|database]` | what you can choose in the environment: priced on GoShip's cluster where the organization has it, sizes on your own |
 | `goship releases` / `goship rollback` | deploy history |
 | `goship releases log [version]` | what a deploy or rollback wrote, e.g. to see why it failed, with a Timings block of how long each phase took (build, release, route) |
 | `goship orgs` / `goship org use <slug>` | list orgs / choose one |

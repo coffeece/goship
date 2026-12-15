@@ -306,3 +306,24 @@ func TestEnvironmentsShowADashForNoCluster(t *testing.T) {
 		t.Errorf("json = %v, want cluster_name \"\"", envs)
 	}
 }
+
+// An organization may have no shared cluster, so the help names the
+// organization's starting cluster instead.
+func TestEnvironmentCreateHelpDoesNotPromiseTheSharedCluster(t *testing.T) {
+	out, err := run(t, "", "environment", "create", "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	flat := strings.Join(strings.Fields(out), " ")
+	for _, want := range []string{
+		"Without --cluster it starts on the organization's starting cluster: GoShip's shared cluster where the organization has it, otherwise none until a cluster is added (goship cluster create).",
+		"default: the organization's starting cluster, which may be none",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("help = %q, want %q", flat, want)
+		}
+	}
+	if strings.Contains(flat, "default: GoShip's shared cluster") || strings.Contains(flat, "It runs on GoShip's shared cluster") {
+		t.Errorf("help still promises the shared cluster: %q", flat)
+	}
+}

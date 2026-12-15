@@ -35,8 +35,9 @@ type ProjectEnvironment struct {
 	Volumes     int         `json:"volumes"`
 }
 
-// CreateEnvironmentRequest leaves ClusterID and DBServerID empty to use
-// GoShip's shared cluster and PostgreSQL.
+// CreateEnvironmentRequest leaves ClusterID empty for the organization's
+// starting cluster (GoShip's shared one where the organization has it, else
+// none) and DBServerID empty for GoShip's PostgreSQL.
 type CreateEnvironmentRequest struct {
 	Name       string `json:"name"`
 	Slug       string `json:"slug"`

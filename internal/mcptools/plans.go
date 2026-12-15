@@ -18,7 +18,7 @@ type PlanList struct {
 }
 
 func (r *registry) plans() {
-	tool(r, "goship_list_plans", "List the plans an app or a database can have in the environment, with CPU, memory, price and whether each is billed. The environment's cluster decides: GoShip's shared cluster offers the public catalogue, the organization's own cluster its own plans. A plan with billed=false is free to pick; default=true marks the one used when none is named.", read,
+	tool(r, "goship_list_plans", "List the plans an app or a database can have in the environment, with CPU, memory, price and whether each is billed. The environment's cluster decides: GoShip's shared cluster offers the public catalogue, the organization's own cluster its own plans. A plan with billed=false is free to pick; default=true marks the one used when none is named. An environment with no cluster answers no_cluster: a cluster must be added first.", read,
 		func(ctx context.Context, c *portal.Client, t deploy.Target, in PlansArgs) (PlanList, error) {
 			kind := in.Kind
 			switch kind {
