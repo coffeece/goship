@@ -274,3 +274,35 @@ func TestEnvironmentDisablePrintsTheAPIRefusal(t *testing.T) {
 		t.Fatalf("err = %v, want %q", err, msg)
 	}
 }
+
+// An environment with no cluster reads as a dash in the table; scripts get the
+// API's empty name untouched.
+func TestEnvironmentsShowADashForNoCluster(t *testing.T) {
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"id":"e1","slug":"development","name":"Development","cluster_id":"","cluster_name":"","is_default":true,"enabled":true,"needs_cluster":true}]`)) //nolint:errcheck
+	})
+
+	out, err := run(t, "", "environments")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("output = %q", out)
+	}
+	if got := strings.Fields(lines[1]); len(got) != 5 || got[0] != "development" || got[2] != "-" {
+		t.Errorf("row = %q, want the CLUSTER cell to be -", got)
+	}
+
+	out, err = run(t, "", "environments", "--output", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var envs []map[string]any
+	if err := json.Unmarshal([]byte(out), &envs); err != nil {
+		t.Fatalf("%v: %q", err, out)
+	}
+	if len(envs) != 1 || envs[0]["cluster_name"] != "" {
+		t.Errorf("json = %v, want cluster_name \"\"", envs)
+	}
+}

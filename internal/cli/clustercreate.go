@@ -155,8 +155,14 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 			}
 
 			fmt.Fprintf(cmd.OutOrStdout(), "Creating cluster %s on %s\n", name, where)
-			if len(environments) > 0 {
-				fmt.Fprintf(cmd.OutOrStdout(), "Environments %s run on it once it is active.\n", strings.Join(environments, ", "))
+			// Said from the answer, not the flag: without --environment the API
+			// picks the environments with no working cluster.
+			if len(created.Environments) > 0 {
+				fmt.Fprintf(cmd.OutOrStdout(), "Environments %s run on it once it is active.\n", strings.Join(created.Environments, ", "))
+			}
+			for _, np := range created.EnvironmentsNotPointed {
+				fmt.Fprintf(cmd.OutOrStdout(), "Environment %s could not be pointed at it: %s. Point it from %s/orgs/%s/environments.\n",
+					np.Environment, np.Error, app.Portal().DashboardURL(), org)
 			}
 			if noWait {
 				return app.Renderer().Message(
@@ -185,7 +191,7 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 	// Connecting a Kubernetes cluster is coming soon; whoever still passes
 	// the flag gets the API's answer.
 	_ = f.MarkHidden("kubeconfig")
-	f.StringSliceVar(&environments, "environment", nil, "slug of an existing environment to run on the new cluster once it is active (repeatable or comma-separated)")
+	f.StringSliceVar(&environments, "environment", nil, "slug of an environment to run on the new cluster once it is active (repeatable or comma-separated; default: every environment with no working cluster)")
 	f.BoolVar(&noWait, "no-wait", false, "return once the cluster is requested, without following provisioning")
 	f.DurationVar(&timeout, "timeout", 30*time.Minute, "how long to follow provisioning before giving up; 0 follows until it ends (the cluster keeps provisioning either way)")
 
