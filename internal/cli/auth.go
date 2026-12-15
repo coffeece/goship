@@ -124,14 +124,28 @@ func newLogoutCmd(app *App) *cobra.Command {
 		Short: "Sign out and revoke this machine's token",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			// Revoking is best effort: offline, or a token already revoked
-			// from the profile page, must not keep someone signed in locally.
-			if app.Config.TokenID != "" && app.Config.Token != "" {
-				_ = app.portalWithToken(app.Config.Token).RevokeAPIToken(cmd.Context(), app.Config.TokenID)
+			// A failed revoke must not keep someone signed in locally, but it
+			// must be reported: the token still works wherever it was copied.
+			var revokeErr error
+			id := app.Config.TokenID
+			client := app.portalWithToken(app.Config.Token)
+			if id != "" && app.Config.Token != "" {
+				revokeErr = client.RevokeAPIToken(cmd.Context(), id)
+				// Not found or not accepted: revoked or expired already.
+				if portal.IsNotFound(revokeErr) || portal.IsUnauthorized(revokeErr) {
+					revokeErr = nil
+				}
 			}
 			app.Config.Token, app.Config.TokenID = "", ""
 			if err := app.Config.Save(); err != nil {
 				return err
+			}
+			if revokeErr != nil {
+				// %v, not %w: main's hints for a 401 or 403 are about the
+				// current session, which is gone.
+				return fmt.Errorf("signed out of this machine, but the server could not revoke its token (%v): "+
+					"the token is still valid there until it expires. Revoke it with `goship login` and then "+
+					"`goship token rm %s`, or on %s/profile", revokeErr, id, client.DashboardURL())
 			}
 			return app.Renderer().Message("Logged out.")
 		},

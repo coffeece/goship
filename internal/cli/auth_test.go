@@ -177,18 +177,71 @@ func TestLogoutRevokesTheTokenAndClearsIt(t *testing.T) {
 	}
 }
 
-// Offline, or already revoked from the profile page: still signed out here.
-func TestLogoutClearsTheTokenEvenWhenRevokingFails(t *testing.T) {
-	stubAPI(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
-	if err := (&config.Config{Token: "gsp_session", TokenID: "tok-1"}).Save(); err != nil {
-		t.Fatal(err)
-	}
+// A token the server no longer accepts is as good as revoked: signed out, and
+// nothing to report.
+func TestLogoutTreatsAnAlreadyRevokedTokenAsRevoked(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusUnauthorized} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			stubAPI(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
+			if err := (&config.Config{Token: "gsp_session", TokenID: "tok-1"}).Save(); err != nil {
+				t.Fatal(err)
+			}
 
-	if _, err := run(t, "", "logout"); err != nil {
-		t.Fatal(err)
+			out, err := run(t, "", "logout")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out, "Logged out.") {
+				t.Errorf("output = %q", out)
+			}
+			if cfg, _ := config.Load(); cfg.Token != "" || cfg.TokenID != "" {
+				t.Errorf("token=%q id=%q, want both cleared", cfg.Token, cfg.TokenID)
+			}
+		})
 	}
-	if cfg, _ := config.Load(); cfg.Token != "" {
-		t.Errorf("token = %q, want it cleared", cfg.Token)
+}
+
+// When the server could not revoke the token it is still valid there, and the
+// person has to hear it: the local copy is gone, so the id in the error is the
+// only handle left on it.
+func TestLogoutReportsATokenItCouldNotRevoke(t *testing.T) {
+	refused := httptest.NewServer(http.NotFoundHandler())
+	refused.Close()
+
+	for name, api := range map[string]func(t *testing.T){
+		"server error": func(t *testing.T) {
+			stubAPI(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
+		},
+		"rate limited": func(t *testing.T) {
+			stubAPI(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) })
+		},
+		"connection refused": func(t *testing.T) {
+			isolateConfig(t)
+			t.Setenv("GOSHIP_API", refused.URL)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api(t)
+			if err := (&config.Config{Token: "gsp_session", TokenID: "tok-1"}).Save(); err != nil {
+				t.Fatal(err)
+			}
+
+			out, err := run(t, "", "logout")
+			if err == nil {
+				t.Fatalf("logout succeeded with output %q, want an error", out)
+			}
+			for _, want := range []string{"signed out of this machine", "still valid", "goship token rm tok-1"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error = %q, want it to contain %q", err, want)
+				}
+			}
+			if strings.Contains(out, "Logged out.") {
+				t.Errorf("output = %q, want no claim of a clean logout", out)
+			}
+			if cfg, _ := config.Load(); cfg.Token != "" || cfg.TokenID != "" {
+				t.Errorf("token=%q id=%q, want both cleared", cfg.Token, cfg.TokenID)
+			}
+		})
 	}
 }
 
