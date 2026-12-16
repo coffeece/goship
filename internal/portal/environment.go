@@ -10,17 +10,19 @@ import (
 // environment says which cluster new project environments land on and which
 // database server new databases use.
 type Environment struct {
-	ID          string    `json:"id"`
-	Slug        string    `json:"slug" table:"SLUG"`
-	Name        string    `json:"name" table:"NAME"`
-	ClusterID   string    `json:"cluster_id"`
-	ClusterName string    `json:"cluster_name" table:"CLUSTER"`
-	DBServerID  string    `json:"db_server_id"`
-	IsDefault   bool      `json:"is_default" table:"DEFAULT"`
-	Enabled     bool      `json:"enabled" table:"ENABLED"`
-	Position    int       `json:"position"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string `json:"id"`
+	Slug        string `json:"slug" table:"SLUG"`
+	Name        string `json:"name" table:"NAME"`
+	ClusterID   string `json:"cluster_id"`
+	ClusterName string `json:"cluster_name" table:"CLUSTER"`
+	// NeedsCluster: it has no cluster, or one that failed or is being removed.
+	NeedsCluster bool      `json:"needs_cluster"`
+	DBServerID   string    `json:"db_server_id"`
+	IsDefault    bool      `json:"is_default" table:"DEFAULT"`
+	Enabled      bool      `json:"enabled" table:"ENABLED"`
+	Position     int       `json:"position"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // ProjectEnvironment is one project in one environment: the cluster it runs
@@ -35,8 +37,9 @@ type ProjectEnvironment struct {
 	Volumes     int         `json:"volumes"`
 }
 
-// CreateEnvironmentRequest leaves ClusterID and DBServerID empty to use
-// GoShip's shared cluster and PostgreSQL.
+// CreateEnvironmentRequest leaves ClusterID empty for the organization's
+// starting cluster (GoShip's shared one where the organization has it, else
+// none) and DBServerID empty for GoShip's PostgreSQL.
 type CreateEnvironmentRequest struct {
 	Name       string `json:"name"`
 	Slug       string `json:"slug"`

@@ -16,7 +16,7 @@ type CreateEnvironmentArgs struct {
 	OrgArg
 	Slug     string `json:"slug" jsonschema:"environment slug: lowercase letters, digits and hyphens, e.g. staging"`
 	Name     string `json:"name,omitempty" jsonschema:"display name; defaults to the slug"`
-	Cluster  string `json:"cluster,omitempty" jsonschema:"cluster to run on, by name or id (goship_list_clusters); default: GoShip's shared cluster"`
+	Cluster  string `json:"cluster,omitempty" jsonschema:"cluster to run on, by name or id (goship_list_clusters); default: the organization's starting cluster, which may be none"`
 	DBServer string `json:"db_server,omitempty" jsonschema:"database server new databases go on, by name or id (goship_list_database_servers); default: GoShip's PostgreSQL"`
 }
 
@@ -31,7 +31,7 @@ func (r *registry) environments() {
 			envs, err := c.Environments(ctx, org)
 			return EnvironmentList{Environments: envs}, err
 		})
-	orgTool(r, "goship_create_environment", "Create an environment in the organization; every project gets it. It runs on GoShip's shared cluster and PostgreSQL unless cluster and db_server name ones of the organization's own.", write,
+	orgTool(r, "goship_create_environment", "Create an environment in the organization; every project gets it. It starts on the organization's starting cluster (GoShip's shared one where the organization has it, else none until a cluster is added) and GoShip's PostgreSQL unless cluster and db_server name the organization's own.", write,
 		func(ctx context.Context, c *portal.Client, org string, in CreateEnvironmentArgs) (*portal.Environment, error) {
 			req := portal.CreateEnvironmentRequest{Slug: in.Slug, Name: cmp.Or(in.Name, in.Slug)}
 			if in.Cluster != "" {

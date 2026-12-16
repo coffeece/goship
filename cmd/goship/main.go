@@ -27,6 +27,9 @@ func main() {
 		if code := portal.ErrorCode(err); code != "" {
 			fmt.Fprintln(os.Stderr, "Code:", code)
 		}
+		if hint := cli.ErrorHint(err); hint != "" {
+			fmt.Fprintln(os.Stderr, hint)
+		}
 		if portal.IsUnauthorized(err) {
 			fmt.Fprintln(os.Stderr, "Your session has expired or is not valid. Run `goship login`.")
 		}

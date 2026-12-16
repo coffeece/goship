@@ -83,9 +83,11 @@ func newEnvironmentCmd(app *App) *cobra.Command {
 	create := &cobra.Command{
 		Use:   "create <slug>",
 		Short: "Create an environment in the current organization",
-		Long: "Creates an environment every project of the organization gets. It runs on\n" +
-			"GoShip's shared cluster and PostgreSQL unless --cluster and --db-server name\n" +
-			"one of yours (`goship clusters`, `goship db server list`).",
+		Long: "Creates an environment every project of the organization gets. Without\n" +
+			"--cluster it starts on the organization's starting cluster: GoShip's shared\n" +
+			"cluster where the organization has it, otherwise none until a cluster is\n" +
+			"added (goship cluster create). Without --db-server new databases go on\n" +
+			"GoShip's PostgreSQL.",
 		Args: cobra.ExactArgs(1),
 		RunE: orgRunE(app, func(cmd *cobra.Command, org string, args []string) error {
 			ctx, client := cmd.Context(), app.Portal()
@@ -112,7 +114,7 @@ func newEnvironmentCmd(app *App) *cobra.Command {
 		}),
 	}
 	create.Flags().StringVar(&name, "name", "", "display name (defaults to the slug)")
-	create.Flags().StringVar(&cluster, "cluster", "", "cluster to run on, by name or id (default: GoShip's shared cluster)")
+	create.Flags().StringVar(&cluster, "cluster", "", "cluster to run on, by name or id (default: the organization's starting cluster, which may be none)")
 	create.Flags().StringVar(&dbServer, "db-server", "", "database server new databases go on, by name or id (default: GoShip's PostgreSQL)")
 
 	remove := &cobra.Command{

@@ -62,3 +62,31 @@ func TestLocalFailureHasNoCodeLine(t *testing.T) {
 		}
 	}
 }
+
+// An organization with no cluster: the agent reads the API's sentence, link
+// included, and the code to branch on.
+func TestNoClusterReachesTheAgentAsWritten(t *testing.T) {
+	const sentence = `environment "development" has no cluster: add one at https://goship.sh/orgs/acme/clusters/new`
+	url := api(t, func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body) //nolint:errcheck
+		w.WriteHeader(http.StatusConflict)
+		w.Write([]byte(`{"error":"environment \"development\" has no cluster: add one at https://goship.sh/orgs/acme/clusters/new","code":"no_cluster"}`)) //nolint:errcheck
+	})
+	cs := session(t, fakeClients{url: url, token: "tok", org: "acme", project: "atlas"}, Options{})
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"goship_create_app", map[string]any{"name": "api", "platform": "go", "plan": "app-small"}},
+		{"goship_list_plans", map[string]any{}},
+	} {
+		res := call(t, cs, tc.tool, tc.args)
+		got := text(res)
+		if !res.IsError || !strings.Contains(got, sentence) {
+			t.Errorf("%s: isError=%v %q, want the API's sentence", tc.tool, res.IsError, got)
+		}
+		if lastLine(got) != "code: no_cluster" {
+			t.Errorf("%s: last line = %q, want the code; text %q", tc.tool, lastLine(got), got)
+		}
+	}
+}

@@ -520,7 +520,7 @@ func TestClusterCreateSendsEnvironments(t *testing.T) {
 	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		raw = string(b)
-		w.Write([]byte(`{"id":"n1","name":"n1","status":"provisioning"}`)) //nolint:errcheck
+		w.Write([]byte(`{"id":"n1","name":"n1","status":"provisioning","environments":["development","production"]}`)) //nolint:errcheck
 	})
 
 	keyFile := filepath.Join(t.TempDir(), "id_ed25519")
@@ -557,5 +557,42 @@ func TestClusterCreateOmitsEnvironmentsByDefault(t *testing.T) {
 	}
 	if strings.Contains(raw, "environments") {
 		t.Errorf("body = %s", raw)
+	}
+}
+
+// Without --environment the request leaves the choice to the API, and the
+// output reports what the API pointed, not what the flag said.
+func TestClusterCreateReportsWhatTheAPIPointed(t *testing.T) {
+	keyFile := filepath.Join(t.TempDir(), "id_ed25519")
+	if err := os.WriteFile(keyFile, []byte("fake-key-material"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var body map[string]any
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/orgs/acme/clusters" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			return
+		}
+		json.NewDecoder(r.Body).Decode(&body) //nolint:errcheck
+		w.WriteHeader(http.StatusCreated)
+		w.Write([]byte(`{"id":"n1","name":"n1","status":"provisioning","environments":["development","staging"],` + //nolint:errcheck
+			`"environments_not_pointed":[{"environment":"production","error":"it still holds apps on another cluster"}]}`))
+	})
+
+	out, err := run(t, "", "cluster", "create", "n1", "--host", "203.0.113.5", "--ssh-key", keyFile, "--no-wait")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := body["environments"]; ok {
+		t.Errorf("body = %v, want no environments key without --environment", body)
+	}
+	if !strings.Contains(out, "Environments development, staging run on it once it is active.\n") {
+		t.Errorf("output = %q, want the environments the API pointed", out)
+	}
+	dashboard := os.Getenv("GOSHIP_API")
+	want := "Environment production could not be pointed at it: it still holds apps on another cluster. Point it from " + dashboard + "/orgs/acme/environments.\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("output = %q, want %q", out, want)
 	}
 }

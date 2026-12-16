@@ -42,6 +42,17 @@ type Cluster struct {
 		Provider string `json:"provider"`
 		Label    string `json:"label"`
 	} `json:"cloud_account,omitempty"`
+	// Environments are the organization's environments pointing at the
+	// cluster; EnvironmentsNotPointed, on create, the ones the API meant to
+	// point at it and could not.
+	Environments           []string                `json:"environments,omitempty"`
+	EnvironmentsNotPointed []EnvironmentNotPointed `json:"environments_not_pointed,omitempty"`
+}
+
+// EnvironmentNotPointed is an environment a new cluster could not take, and why.
+type EnvironmentNotPointed struct {
+	Environment string `json:"environment"`
+	Error       string `json:"error"`
 }
 
 type CreateClusterRequest struct {
@@ -58,7 +69,8 @@ type CreateClusterRequest struct {
 	// "kubernetes").
 	Kubeconfig string `json:"kubeconfig,omitempty"`
 	// Environments are slugs of existing environments that will run on the
-	// cluster once it is active.
+	// cluster once it is active. Left out, the API points every environment
+	// with no working cluster.
 	Environments []string `json:"environments,omitempty"`
 }
 

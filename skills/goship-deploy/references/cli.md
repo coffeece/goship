@@ -51,6 +51,9 @@
 | `goship_list_api_tokens` / `goship_create_api_token` / `goship_revoke_api_token` | `goship tokens` / `goship token create\|rm` |
 | `goship_list_deploy_tokens` / `goship_create_deploy_token` / `goship_revoke_deploy_token` | `goship tokens --deploy` / `goship token create\|rm --deploy [--project p] [--environment e]` |
 
+`no_cluster` (409) on deploy, app create, plans or volume create: add a cluster
+(`goship_create_cluster` / `goship cluster create`).
+
 Not tools, CLI only (they need a browser or a terminal): `goship login`,
 `goship logout`, `goship cloud connect <provider>` (DigitalOcean, AWS, Google
 Cloud; Hetzner Cloud and Latitude.sh are coming soon, and `--account <id>`
