@@ -99,6 +99,19 @@ func TestClusterCreateHelpOffersNoKubeconfig(t *testing.T) {
 	}
 }
 
+// --host takes what the API does: a hostname or an IP address.
+func TestClusterCreateHostHelpTakesAHostname(t *testing.T) {
+	out, err := run(t, "", "cluster", "create", "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for l := range strings.SplitSeq(out, "\n") {
+		if strings.Contains(l, "--host string") && !strings.Contains(l, "hostname or IP") {
+			t.Errorf("--host help: %q", l)
+		}
+	}
+}
+
 // The hidden --kubeconfig still reaches the API, whose refusal is printed as
 // it wrote it.
 func TestClusterCreateHiddenKubeconfigGetsTheAPIAnswer(t *testing.T) {

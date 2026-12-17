@@ -205,7 +205,7 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 	f.StringVar(&region, "region", "", "region slug (see `goship cloud regions`); prompted on a terminal when omitted")
 	f.StringVar(&size, "size", "", "size slug (see `goship cloud sizes`); prompted on a terminal when omitted")
 	f.BoolVar(&server, "server", false, "add a server you already have: prints one command to run on it")
-	f.StringVar(&host, "host", "", "the server's public IPv4 address")
+	f.StringVar(&host, "host", "", "hostname or IP of a machine you already have")
 	f.IntVar(&port, "port", 22, "SSH port")
 	f.StringVar(&sshUser, "ssh-user", "root", "SSH user")
 	f.StringVar(&sshKeyFile, "ssh-key", "", "path to a private key with access to the host (automation; --server needs no key)")
