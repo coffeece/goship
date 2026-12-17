@@ -683,6 +683,9 @@ func TestCreateWithServerPrintsTheCommandAndFollows(t *testing.T) {
 		}
 		last = i
 	}
+	if !strings.Contains(out, "--ip <address>\n\n→ Waiting for your server\n") {
+		t.Errorf("want one blank line between the command and the stages:\n%q", out)
+	}
 	if strings.Count(out, "Checking the server") != 2 {
 		t.Errorf("checking_server should be one step, begun once and done once:\n%s", out)
 	}

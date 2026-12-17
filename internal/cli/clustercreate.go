@@ -181,7 +181,6 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 				if noWait {
 					return nil
 				}
-				fmt.Fprintln(cmd.OutOrStdout())
 			}
 			if noWait {
 				return app.Renderer().Message(
@@ -195,6 +194,7 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 				out: cmd.OutOrStdout(), errw: cmd.ErrOrStderr(), verbose: app.Global.Verbose,
 				org: org, id: created.ID, name: created.Name, timeout: timeout,
 				waiting: clusterWaiting(created),
+				gap:     created.Install != nil,
 			})
 		}),
 	}
@@ -343,6 +343,8 @@ type followOpts struct {
 	timeout   time.Duration
 	// waiting is what the caller last saw: the cluster waits for its server.
 	waiting bool
+	// gap sets the stages off from a block the caller printed above them.
+	gap bool
 }
 
 // followCluster polls a newly created cluster until it comes up or fails,
@@ -357,6 +359,7 @@ func followCluster(ctx context.Context, client *portal.Client, o followOpts) err
 	}
 
 	p := newClusterProgress(o.out, o.verbose)
+	p.gap = o.gap
 	retrier := &pollRetrier{errw: o.errw}
 	last := ""
 	waiting := o.waiting

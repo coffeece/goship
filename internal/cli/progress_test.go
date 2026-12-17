@@ -370,3 +370,22 @@ func TestLiveRowsOfADeployAreUnchanged(t *testing.T) {
 		t.Errorf("row = %q, want %q", got, want)
 	}
 }
+
+// Below a block of its own, the view is set off by one blank line, on a
+// terminal (where it always leaves one) and anywhere else.
+func TestProgressBelowABlockLeavesOneBlankLine(t *testing.T) {
+	for _, tc := range []struct {
+		mode progressMode
+		want string
+	}{
+		{modePlain, "\n→ Waiting for your server\n"},
+		{modeLive, "\n  ⠋ Waiting for your server"},
+	} {
+		p, out, _ := newTestProgress(tc.mode)
+		p.gap = true
+		p.Begin("waiting_server")
+		if got := out.String(); !strings.HasPrefix(got, tc.want) {
+			t.Errorf("mode %d: %q, want it to start with %q", tc.mode, got, tc.want)
+		}
+	}
+}

@@ -101,7 +101,10 @@ type progress struct {
 	// titleWidth is the columns a live row gives a title, for steps whose
 	// titles are known to be longer than minTitleWidth.
 	titleWidth int
-	now        func() time.Time
+	// gap sets the view off from what was printed above it by a blank line,
+	// which the live view leaves anyway.
+	gap bool
+	now func() time.Time
 
 	mu          sync.Mutex
 	header      string
@@ -389,7 +392,7 @@ func (p *progress) printHeader() {
 			fmt.Fprintln(p.out, n)
 		}
 	}
-	if p.mode == modeLive {
+	if p.mode == modeLive || p.gap {
 		fmt.Fprintln(p.out)
 	}
 }
