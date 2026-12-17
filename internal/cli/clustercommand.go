@@ -44,7 +44,8 @@ func printInstall(w io.Writer, c *portal.Cluster) {
 	if in == nil {
 		return
 	}
-	fmt.Fprintf(w, "Run this on your server:\n\n  %s\n\n", in.Command)
+	command := printable(in.Command)
+	fmt.Fprintf(w, "Run this on your server:\n\n  %s\n\n", command)
 
 	expires := in.ExpiresAt.UTC()
 	when := expires.Format("15:04") + " UTC"
@@ -57,7 +58,7 @@ func printInstall(w io.Writer, c *portal.Cluster) {
 		fmt.Fprintf(w, "Open at your provider's firewall: %s.\n", strings.Join(groups, "; "))
 	}
 	// Through a pipe, sh takes the script's own arguments after -s --.
-	fmt.Fprintf(w, "If your server's public address is not the one it reaches the internet from: %s -s -- --ip <address>\n", in.Command)
+	fmt.Fprintf(w, "If your server's public address is not the one it reaches the internet from: %s -s -- --ip <address>\n", command)
 }
 
 // firewallGroups are the ports grouped by where they must be open from, in
@@ -66,10 +67,11 @@ func firewallGroups(ports []portal.InstallPort) []string {
 	var froms []string
 	byFrom := map[string][]string{}
 	for _, p := range ports {
-		if !slices.Contains(froms, p.From) {
-			froms = append(froms, p.From)
+		from := printable(p.From)
+		if !slices.Contains(froms, from) {
+			froms = append(froms, from)
 		}
-		byFrom[p.From] = append(byFrom[p.From], strconv.Itoa(p.Port))
+		byFrom[from] = append(byFrom[from], strconv.Itoa(p.Port))
 	}
 	groups := make([]string, len(froms))
 	for i, from := range froms {

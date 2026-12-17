@@ -571,6 +571,16 @@ func printable(s string) string {
 	return b.String()
 }
 
+// printableText is printable for a text of several lines, a server's output
+// for one: each line cleaned, the line breaks kept.
+func printableText(s string) string {
+	lines := strings.Split(strings.TrimRight(s, "\r\n"), "\n")
+	for i, l := range lines {
+		lines[i] = printable(strings.TrimSuffix(l, "\r"))
+	}
+	return strings.Join(lines, "\n")
+}
+
 func truncate(s string, n int) string {
 	r := []rune(s)
 	if n < 2 || len(r) <= n {

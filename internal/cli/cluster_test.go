@@ -423,3 +423,52 @@ func TestInfoShowsAWaitingClustersCommand(t *testing.T) {
 		}
 	})
 }
+
+// hostileCluster is a failed cluster whose server tried to drive the
+// terminal of whoever reads what it reported.
+const hostileCluster = `{"id":"c1","name":"prod-1","type":"vps","status":"error","host":"203.0.113.10\u001b[1A","port":22,"stage":"installing_k3s",` +
+	`"failure_code":"install_failed\u001b[2K","error_message":"Kubernetes did not install.\u001b]0;owned\u0007 Try again.",` +
+	`"failure_details":"\u001b[2J\u001b]0;owned\u0007line one\nline two","can_retry":true,` +
+	`"server":{"vcpu":4,"memory_mib":8192,"disk_gib":160,"disk_free_gib":120,"system":"Ubuntu\u001b[31m 24.04","arch":"amd64\u009b"}}`
+
+// noControl fails the test if out holds an ESC, a BEL or a C1 CSI.
+func noControl(t *testing.T, out string) {
+	t.Helper()
+	if strings.ContainsAny(out, "\x1b\x07\u009b") {
+		t.Errorf("control characters reached the terminal: %q", out)
+	}
+}
+
+func TestInfoCleansWhatTheServerReported(t *testing.T) {
+	infoAPI(t, hostileCluster)
+
+	out, err := run(t, "", "cluster", "info", "prod-1", "--details")
+	if err != nil {
+		t.Fatal(err)
+	}
+	noControl(t, out)
+	for _, want := range []string{"\nline one\nline two\n", "Ubuntu 24.04", "Failure: install_failed\n", "Kubernetes did not install. Try again.\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%q", want, out)
+		}
+	}
+}
+
+// -o json is left as the API sent it: the encoder escapes control characters.
+func TestInfoAsJSONKeepsWhatTheServerReported(t *testing.T) {
+	infoAPI(t, hostileCluster)
+
+	out, err := run(t, "", "cluster", "info", "prod-1", "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		FailureDetails string `json:"failure_details"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.FailureDetails != "\x1b[2J\x1b]0;owned\x07line one\nline two" {
+		t.Errorf("failure_details = %q", got.FailureDetails)
+	}
+}

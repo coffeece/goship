@@ -388,6 +388,7 @@ func followCluster(ctx context.Context, client *portal.Client, o followOpts) err
 			return err
 		default:
 			retrier.ok()
+			c.Stage = printable(c.Stage)
 			waiting = clusterWaiting(c)
 			if c.Stage != last {
 				if last != "" {
@@ -431,12 +432,7 @@ func clusterWaiting(c *portal.Cluster) bool {
 // printFailure says what went wrong with a failed cluster and the ways out
 // the API says this caller may take.
 func printFailure(w io.Writer, c *portal.Cluster) {
-	if c.FailureCode != "" {
-		fmt.Fprintf(w, "Failure: %s\n", c.FailureCode)
-	}
-	if c.ErrorMessage != "" {
-		fmt.Fprintln(w, c.ErrorMessage)
-	}
+	printFailureReason(w, c)
 	if c.CanRetry {
 		fmt.Fprintf(w, "Try again: goship cluster retry %s\n", c.Name)
 	}
@@ -445,15 +441,26 @@ func printFailure(w io.Writer, c *portal.Cluster) {
 	}
 }
 
+// printFailureReason is the failure's code and sentence. Both can carry what
+// a server reported, so they are cleaned before they reach the terminal.
+func printFailureReason(w io.Writer, c *portal.Cluster) {
+	if c.FailureCode != "" {
+		fmt.Fprintf(w, "Failure: %s\n", printable(c.FailureCode))
+	}
+	if c.ErrorMessage != "" {
+		fmt.Fprintln(w, printableText(c.ErrorMessage))
+	}
+}
+
 func clusterFailure(c *portal.Cluster) error {
 	msg := "cluster " + c.Name + " failed"
 	if c.Stage != "" {
 		// The titles read as a sentence once lowercased: "while installing Kubernetes".
-		t := stageTitle(c.Stage)
+		t := stageTitle(printable(c.Stage))
 		msg += " while " + strings.ToLower(t[:1]) + t[1:]
 	}
 	if c.ErrorMessage != "" {
-		msg += ": " + c.ErrorMessage
+		msg += ": " + printableText(c.ErrorMessage)
 	}
 	return errors.New(msg)
 }

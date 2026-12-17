@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/coffeece/goship/internal/deploy"
 	"github.com/coffeece/goship/internal/portal"
@@ -47,11 +46,13 @@ func newClusterCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := app.Renderer().Render(c); err != nil {
-				return err
-			}
 			if app.Global.Output == render.JSON {
-				return nil
+				return app.Renderer().Render(c)
+			}
+			row := *c
+			row.Host = printable(row.Host)
+			if err := app.Renderer().Render(&row); err != nil {
+				return err
 			}
 			out := cmd.OutOrStdout()
 			if c.Server != nil {
@@ -70,10 +71,7 @@ func newClusterCmd(app *App) *cobra.Command {
 				// The server ran the command and failed its checks; the
 				// cluster still waits, for the same command once fixed.
 				if c.FailureCode != "" {
-					fmt.Fprintf(out, "Failure: %s\n", c.FailureCode)
-					if c.ErrorMessage != "" {
-						fmt.Fprintln(out, c.ErrorMessage)
-					}
+					printFailureReason(out, c)
 					fmt.Fprintln(out, "Fix what is listed and run the command again.")
 				}
 				switch {
@@ -86,7 +84,7 @@ func newClusterCmd(app *App) *cobra.Command {
 				return nil
 			}
 			if details && c.FailureDetails != "" {
-				fmt.Fprintln(out, strings.TrimRight(c.FailureDetails, "\n"))
+				fmt.Fprintln(out, printableText(c.FailureDetails))
 			}
 			return nil
 		}),
@@ -178,17 +176,19 @@ func newClusterCmd(app *App) *cobra.Command {
 	return cmd
 }
 
-// serverLine is what the server reported about itself, on one line.
+// serverLine is what the server reported about itself, on one line, cleaned
+// of anything that would drive the terminal.
 func serverLine(c *portal.Cluster) string {
 	s := c.Server
+	host := printable(c.Host)
 	line := "Server: "
 	switch {
-	case c.Host != "" && c.Port != 0:
-		line += fmt.Sprintf("%s:%d, ", c.Host, c.Port)
-	case c.Host != "":
-		line += c.Host + ", "
+	case host != "" && c.Port != 0:
+		line += fmt.Sprintf("%s:%d, ", host, c.Port)
+	case host != "":
+		line += host + ", "
 	}
-	return line + fmt.Sprintf("%d vCPU, %.1f GB of memory, %d GB of disk, %s", s.VCPU, float64(s.MemoryMiB)/1024, s.DiskGiB, s.System)
+	return line + fmt.Sprintf("%d vCPU, %.1f GB of memory, %d GB of disk, %s", s.VCPU, float64(s.MemoryMiB)/1024, s.DiskGiB, printable(s.System))
 }
 
 // ExitCode ends the process with that status. The command already said why

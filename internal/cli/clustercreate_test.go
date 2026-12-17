@@ -825,3 +825,20 @@ func TestStepTitlesCoverTheNewStages(t *testing.T) {
 		}
 	}
 }
+
+func TestFollowCleansTheFailureLines(t *testing.T) {
+	var body string
+	serverAPI(t, &body, func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{"id":"c1","name":"prod-1","status":"error","stage":"installing_k3s","failure_code":"install_failed\u001b[2K",` + //nolint:errcheck
+			`"error_message":"Kubernetes did not install.\u001b]0;owned\u0007 Try again.","can_retry":true}`))
+	})
+
+	out, err := run(t, "", "cluster", "create", "prod-1", "--server")
+	if err == nil {
+		t.Fatal("want the failure")
+	}
+	noControl(t, out)
+	if !strings.Contains(out, "Failure: install_failed\nKubernetes did not install. Try again.\n") {
+		t.Errorf("output = %q", out)
+	}
+}
