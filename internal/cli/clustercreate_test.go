@@ -78,21 +78,21 @@ func TestClusterCreateNeedsExactlyOnePath(t *testing.T) {
 		{"--cloud", "acme-do", "--kubeconfig", "kc"},
 	} {
 		_, err := run(t, "", append([]string{"cluster", "create", "n1"}, args...)...)
-		if err == nil || err.Error() != "pass exactly one of --cloud or --host" {
+		if err == nil || err.Error() != "pass exactly one of --cloud, --host or --server" {
 			t.Errorf("%v: got %v", args, err)
 		}
 	}
 }
 
 // Connecting a Kubernetes cluster is coming soon: the help offers only the
-// two ways that work.
+// ways that work.
 func TestClusterCreateHelpOffersNoKubeconfig(t *testing.T) {
 	for _, args := range [][]string{{"cluster", "create", "--help"}, {"cluster", "--help"}} {
 		out, err := run(t, "", args...)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(strings.ToLower(out), "kubeconfig") || !strings.Contains(out, "--host") {
+		if strings.Contains(strings.ToLower(out), "kubeconfig") || !strings.Contains(out, "--server") {
 			t.Errorf("%v:\n%s", args, out)
 		}
 	}
@@ -445,7 +445,7 @@ func TestClusterCreateFollowsUntilActive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "Install k3s") {
+	if !strings.Contains(out, "Installing Kubernetes") {
 		t.Errorf("output should show the stage title: %q", out)
 	}
 	if !strings.Contains(out, "✓") {
@@ -478,7 +478,7 @@ func TestClusterCreateFollowStopsOnError(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "ssh never answered") {
 		t.Fatalf("got %v", err)
 	}
-	if !strings.Contains(out, "Wait for SSH") {
+	if !strings.Contains(out, "Waiting for SSH") {
 		t.Errorf("output should show the stage title: %q", out)
 	}
 	if !strings.Contains(out, "ssh never answered") {
@@ -594,5 +594,234 @@ func TestClusterCreateReportsWhatTheAPIPointed(t *testing.T) {
 	want := "Environment production could not be pointed at it: it still holds apps on another cluster. Point it from " + dashboard + "/orgs/acme/environments.\n"
 	if !strings.Contains(out, want) {
 		t.Errorf("output = %q, want %q", out, want)
+	}
+}
+
+// serverInstall is the install a cluster added with --server carries while
+// its command is valid.
+const serverInstall = `{"command":"curl -fsSL https://goship.sh/install/abc123 | sudo sh","url":"https://goship.sh/install/abc123",` +
+	`"expires_at":"2026-12-17T15:04:00Z","goship_address":"198.51.100.7","ports":[` +
+	`{"port":22,"from":"198.51.100.7","purpose":"SSH (or the port your server's SSH uses)"},` +
+	`{"port":6443,"from":"198.51.100.7","purpose":"Kubernetes API"},` +
+	`{"port":20443,"from":"198.51.100.7","purpose":"builds"},` +
+	`{"port":20500,"from":"198.51.100.7","purpose":"image registry"},` +
+	`{"port":80,"from":"anywhere","purpose":"apps"},{"port":443,"from":"anywhere","purpose":"apps"}]}`
+
+const serverBlock = "Run this on your server:\n\n" +
+	"  curl -fsSL https://goship.sh/install/abc123 | sudo sh\n\n" +
+	"Valid until 15:04 UTC, for one server.\n" +
+	"Open at your provider's firewall: 22, 6443, 20443 and 20500 to 198.51.100.7; 80 and 443 to everyone.\n" +
+	"If your server's public address is not the one it reaches the internet from: curl -fsSL https://goship.sh/install/abc123 | sudo sh -s -- --ip <address>\n"
+
+const waitingCluster = `{"id":"c1","name":"prod-1","status":"pending","stage":"waiting_server","by_command":true,"install":` + serverInstall + `}`
+
+// fixClock makes now the time the commands see.
+func fixClock(t *testing.T, at time.Time) {
+	t.Helper()
+	orig := clock
+	clock = func() time.Time { return at }
+	t.Cleanup(func() { clock = orig })
+}
+
+// serverAPI answers `cluster create prod-1 --server`, recording the body it
+// was sent and handing each poll of the cluster to poll.
+func serverAPI(t *testing.T, body *string, poll http.HandlerFunc) {
+	t.Helper()
+	origInterval := clusterPollInterval
+	clusterPollInterval = time.Millisecond
+	t.Cleanup(func() { clusterPollInterval = origInterval })
+	fixClock(t, time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC))
+
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/orgs/acme/clusters":
+			b, _ := io.ReadAll(r.Body)
+			*body = string(b)
+			w.WriteHeader(http.StatusCreated)
+			w.Write([]byte(waitingCluster)) //nolint:errcheck
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/orgs/acme/clusters/c1" && poll != nil:
+			poll(w, r)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	})
+}
+
+func TestCreateWithServerPrintsTheCommandAndFollows(t *testing.T) {
+	stages := []string{
+		`{"id":"c1","name":"prod-1","status":"pending","stage":"waiting_server"}`,
+		`{"id":"c1","name":"prod-1","status":"pending","stage":"checking_server"}`,
+		`{"id":"c1","name":"prod-1","status":"provisioning","stage":"checking_server"}`,
+		`{"id":"c1","name":"prod-1","status":"provisioning","stage":"installing_k3s"}`,
+		`{"id":"c1","name":"prod-1","status":"provisioning","stage":"installing_build"}`,
+		`{"id":"c1","name":"prod-1","status":"provisioning","stage":"testing_ports"}`,
+		`{"id":"c1","name":"prod-1","status":"provisioning","stage":"registering"}`,
+		`{"id":"c1","name":"prod-1","status":"provisioning","stage":"measuring"}`,
+		`{"id":"c1","name":"prod-1","status":"active","stage":""}`,
+	}
+	polls := 0
+	var body string
+	serverAPI(t, &body, func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(stages[min(polls, len(stages)-1)])) //nolint:errcheck
+		polls++
+	})
+
+	out, err := run(t, "", "cluster", "create", "prod-1", "--server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != `{"name":"prod-1","server":true}` {
+		t.Errorf("body = %s", body)
+	}
+	last := -1
+	for _, want := range []string{serverBlock, "Waiting for your server", "Checking the server", "Installing Kubernetes",
+		"Installing the build service", "Testing the connection", "Registering with GoShip", "Measuring capacity", "Cluster prod-1 is ready."} {
+		i := strings.Index(out, want)
+		if i <= last {
+			t.Fatalf("%q missing or out of order:\n%s", want, out)
+		}
+		last = i
+	}
+	if strings.Count(out, "Checking the server") != 2 {
+		t.Errorf("checking_server should be one step, begun once and done once:\n%s", out)
+	}
+}
+
+func TestCreateWithServerNoWait(t *testing.T) {
+	var body string
+	serverAPI(t, &body, nil)
+
+	out, err := run(t, "", "cluster", "create", "prod-1", "--server", "--no-wait")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, serverBlock) {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestCreateWithServerAsJSON(t *testing.T) {
+	var body string
+	serverAPI(t, &body, nil)
+
+	out, err := run(t, "", "cluster", "create", "prod-1", "--server", "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("%v: %q", err, out)
+	}
+	install, _ := got["install"].(map[string]any)
+	if install["command"] != "curl -fsSL https://goship.sh/install/abc123 | sudo sh" || install["url"] != "https://goship.sh/install/abc123" {
+		t.Errorf("output = %s", out)
+	}
+}
+
+func TestCreatePathsAreExclusive(t *testing.T) {
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+	})
+
+	for _, args := range [][]string{
+		{"--server", "--host", "203.0.113.10"},
+		{"--server", "--cloud", "acme-do"},
+		{},
+	} {
+		_, err := run(t, "", append([]string{"cluster", "create", "prod-1"}, args...)...)
+		if err == nil || err.Error() != "pass exactly one of --cloud, --host or --server" {
+			t.Errorf("%v: got %v", args, err)
+		}
+	}
+}
+
+func TestServerRefusesSSHFlags(t *testing.T) {
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+	})
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--region", "nyc3"}, "--region only applies with --cloud"},
+		{[]string{"--size", "s"}, "--size only applies with --cloud"},
+		{[]string{"--port", "2222"}, "--port only applies with --host"},
+		{[]string{"--ssh-user", "ubuntu"}, "--ssh-user only applies with --host"},
+		{[]string{"--ssh-key", "k"}, "--ssh-key only applies with --host"},
+	} {
+		_, err := run(t, "", append([]string{"cluster", "create", "prod-1", "--server"}, tc.args...)...)
+		if err == nil || err.Error() != tc.want {
+			t.Errorf("%v: got %v, want %q", tc.args, err, tc.want)
+		}
+	}
+}
+
+func TestCreateWithServerStillWaitingAtTheTimeout(t *testing.T) {
+	var body string
+	serverAPI(t, &body, func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(waitingCluster)) //nolint:errcheck
+	})
+
+	_, err := run(t, "", "cluster", "create", "prod-1", "--server", "--timeout", "20ms")
+	if err == nil || err.Error() != "still waiting for the server: run the command there, then goship cluster info prod-1" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// Ctrl-C while the cluster waits ends the follow cleanly and says what is left to do.
+func TestCreateWithServerInterruptedWhileWaiting(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var body string
+	serverAPI(t, &body, func(w http.ResponseWriter, _ *http.Request) {
+		cancel()
+		w.Write([]byte(waitingCluster)) //nolint:errcheck
+	})
+
+	_, stderr, err := runWithStderr(t, ctx, strings.NewReader(""), "cluster", "create", "prod-1", "--server")
+	if err != nil {
+		t.Fatalf("got %v, want a clean exit", err)
+	}
+	if !strings.Contains(stderr, "the cluster still waits for the server: run the command there, then goship cluster info prod-1") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+// A failed installation ends the follow with what went wrong and the way out.
+func TestFollowEndsAFailureWithItsWayOut(t *testing.T) {
+	var body string
+	serverAPI(t, &body, func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{"id":"c1","name":"prod-1","status":"error","stage":"installing_k3s","failure_code":"install_failed",` + //nolint:errcheck
+			`"error_message":"Kubernetes did not install. Try again.","failure_details":"k3s: exit 1","can_retry":true}`))
+	})
+
+	out, err := run(t, "", "cluster", "create", "prod-1", "--server")
+	if err == nil || err.Error() != "cluster prod-1 failed while installing Kubernetes: Kubernetes did not install. Try again." {
+		t.Fatalf("got %v", err)
+	}
+	if !strings.Contains(out, "Failure: install_failed\nKubernetes did not install. Try again.\nTry again: goship cluster retry prod-1\n") {
+		t.Errorf("output = %q", out)
+	}
+	if strings.Contains(out, "New command:") || strings.Contains(out, "k3s: exit 1") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestStepTitlesCoverTheNewStages(t *testing.T) {
+	for stage, want := range map[string]string{
+		"creating_machine": "Creating the machine",
+		"waiting_ssh":      "Waiting for SSH",
+		"waiting_server":   "Waiting for your server",
+		"checking_server":  "Checking the server",
+		"installing_k3s":   "Installing Kubernetes",
+		"installing_build": "Installing the build service",
+		"testing_ports":    "Testing the connection",
+		"registering":      "Registering with GoShip",
+		"measuring":        "Measuring capacity",
+	} {
+		if got := stageTitle(stage); got != want {
+			t.Errorf("%s: %q, want %q", stage, got, want)
+		}
 	}
 }

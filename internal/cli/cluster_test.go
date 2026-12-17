@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 const twoClusters = `[{"id":"c-goship","name":"goship","type":"kubernetes","status":"active","shared":true,"namespaced":true},
@@ -281,4 +282,144 @@ func TestClusterSizesMarksCurrent(t *testing.T) {
 			t.Errorf("current size is not marked: %q", l)
 		}
 	}
+}
+
+// infoAPI answers `cluster info prod-1` with the cluster read given.
+func infoAPI(t *testing.T, cluster string) {
+	t.Helper()
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/orgs/acme/clusters":
+			w.Write([]byte(oneCluster)) //nolint:errcheck
+		case "/api/v1/orgs/acme/clusters/c1":
+			w.Write([]byte(cluster)) //nolint:errcheck
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+}
+
+const failedCluster = `{"id":"c1","name":"prod-1","type":"vps","status":"error","host":"203.0.113.10","port":22,"stage":"installing_k3s",` +
+	`"failure_code":"install_failed","error_message":"Kubernetes did not install. Try again.","failure_details":"k3s: exit 1\nsee the journal",` +
+	`"by_command":true,"can_retry":true,"can_new_command":true,` +
+	`"server":{"vcpu":4,"memory_mib":8000,"disk_gib":160,"disk_free_gib":120,"system":"Ubuntu 24.04","arch":"amd64"}}`
+
+func TestInfoShowsTheFailureItsWayOutAndDetails(t *testing.T) {
+	infoAPI(t, failedCluster)
+	const lines = "Failure: install_failed\nKubernetes did not install. Try again.\n" +
+		"Try again: goship cluster retry prod-1\nNew command: goship cluster command prod-1\n"
+
+	out, err := run(t, "", "cluster", "info", "prod-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{lines, "Server: 203.0.113.10:22, 4 vCPU, 7.8 GB of memory, 160 GB of disk, Ubuntu 24.04\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "k3s: exit 1") {
+		t.Errorf("details only with --details:\n%s", out)
+	}
+
+	out, err = run(t, "", "cluster", "info", "prod-1", "--details")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, lines) || !strings.Contains(out, "k3s: exit 1\nsee the journal\n") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+// The way out is offered only when the API says this caller may take it.
+func TestInfoOffersOnlyWhatTheCallerMayDo(t *testing.T) {
+	infoAPI(t, strings.NewReplacer(`"can_retry":true,"can_new_command":true,`, ``, `"host":"203.0.113.10","port":22,`, ``).Replace(failedCluster))
+
+	out, err := run(t, "", "cluster", "info", "prod-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Failure: install_failed\nKubernetes did not install. Try again.\n") {
+		t.Errorf("output = %q", out)
+	}
+	if strings.Contains(out, "Try again:") || strings.Contains(out, "New command:") {
+		t.Errorf("offers what the caller may not do:\n%s", out)
+	}
+	if !strings.Contains(out, "Server: 4 vCPU, 7.8 GB of memory, 160 GB of disk, Ubuntu 24.04\n") {
+		t.Errorf("server line without a host = %q", out)
+	}
+}
+
+func TestShowIsInfo(t *testing.T) {
+	infoAPI(t, failedCluster)
+
+	info, err := run(t, "", "cluster", "info", "prod-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	show, err := run(t, "", "cluster", "show", "prod-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if show != info {
+		t.Errorf("show = %q\ninfo = %q", show, info)
+	}
+}
+
+func TestInfoShowsAWaitingClustersCommand(t *testing.T) {
+	fixClock(t, time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC))
+
+	t.Run("waiting", func(t *testing.T) {
+		infoAPI(t, waitingCluster)
+		out, err := run(t, "", "cluster", "info", "prod-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, serverBlock) || strings.Contains(out, "Failure:") {
+			t.Errorf("output = %q", out)
+		}
+	})
+
+	t.Run("its checks failed", func(t *testing.T) {
+		infoAPI(t, strings.Replace(waitingCluster, `"by_command":true,`,
+			`"by_command":true,"failure_code":"not_enough_memory","error_message":"The server has 1 GB of memory; it needs 2 GB.","failure_details":"memory: 1024 MiB",`, 1))
+		want := "Failure: not_enough_memory\nThe server has 1 GB of memory; it needs 2 GB.\nFix what is listed and run the command again.\n" + serverBlock
+
+		out, err := run(t, "", "cluster", "info", "prod-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, want) || strings.Contains(out, "memory: 1024 MiB") {
+			t.Errorf("output = %q, want %q", out, want)
+		}
+		out, err = run(t, "", "cluster", "info", "prod-1", "--details")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, want) || !strings.Contains(out, "memory: 1024 MiB\n") {
+			t.Errorf("output = %q", out)
+		}
+	})
+
+	t.Run("its command expired", func(t *testing.T) {
+		infoAPI(t, `{"id":"c1","name":"prod-1","status":"pending","stage":"waiting_server","by_command":true,"can_new_command":true}`)
+		out, err := run(t, "", "cluster", "info", "prod-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "The command expired. Get a new one: goship cluster command prod-1\n") {
+			t.Errorf("output = %q", out)
+		}
+	})
+
+	t.Run("the caller may not manage it", func(t *testing.T) {
+		infoAPI(t, `{"id":"c1","name":"prod-1","status":"pending","stage":"waiting_server","by_command":true}`)
+		out, err := run(t, "", "cluster", "info", "prod-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, "command") || strings.Contains(out, "Run this") {
+			t.Errorf("output = %q", out)
+		}
+	})
 }

@@ -25,12 +25,16 @@ var stepTitles = map[string]string{
 	"release":   "Release",
 	"route":     "Route",
 
-	// A cluster's provisioning stages, reported by `goship cluster create`'s follow.
-	"creating_machine": "Create machine",
-	"waiting_ssh":      "Wait for SSH",
-	"installing_k3s":   "Install k3s",
-	"registering":      "Register",
-	"measuring":        "Measure capacity",
+	// A cluster's installation stages, in the dashboard's words.
+	"creating_machine": "Creating the machine",
+	"waiting_ssh":      "Waiting for SSH",
+	"waiting_server":   "Waiting for your server",
+	"checking_server":  "Checking the server",
+	"installing_k3s":   "Installing Kubernetes",
+	"installing_build": "Installing the build service",
+	"testing_ports":    "Testing the connection",
+	"registering":      "Registering with GoShip",
+	"measuring":        "Measuring capacity",
 }
 
 const (

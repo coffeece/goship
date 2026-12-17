@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/coffeece/goship/internal/deploy"
 	"github.com/coffeece/goship/internal/portal"
@@ -31,10 +32,12 @@ func newClusterCmd(app *App) *cobra.Command {
 		Short: "Manage the clusters your environments run on (your own machines or Kubernetes)",
 	}
 
+	var details bool
 	info := &cobra.Command{
-		Use:   "info <cluster>",
-		Short: "Show a cluster",
-		Args:  cobra.ExactArgs(1),
+		Use:     "info <cluster>",
+		Aliases: []string{"show"},
+		Short:   "Show a cluster, and why it failed or the command its server waits for",
+		Args:    cobra.ExactArgs(1),
 		RunE: orgRunE(app, func(cmd *cobra.Command, org string, args []string) error {
 			id, err := deploy.ResolveCluster(cmd.Context(), app.Portal(), org, args[0])
 			if err != nil {
@@ -50,15 +53,45 @@ func newClusterCmd(app *App) *cobra.Command {
 			if app.Global.Output == render.JSON {
 				return nil
 			}
+			out := cmd.OutOrStdout()
+			if c.Server != nil {
+				fmt.Fprintln(out, serverLine(c))
+			}
 			if c.Status == "resizing" && c.Stage != "" {
-				fmt.Fprintf(cmd.OutOrStdout(), "Resize stage: %s\n", c.Stage)
+				fmt.Fprintf(out, "Resize stage: %s\n", c.Stage)
 			}
 			if c.ResizeMessage != "" {
-				fmt.Fprintln(cmd.OutOrStdout(), c.ResizeMessage)
+				fmt.Fprintln(out, c.ResizeMessage)
+			}
+			switch {
+			case c.Status == "error":
+				printFailure(out, c)
+			case clusterWaiting(c):
+				// The server ran the command and failed its checks; the
+				// cluster still waits, for the same command once fixed.
+				if c.FailureCode != "" {
+					fmt.Fprintf(out, "Failure: %s\n", c.FailureCode)
+					if c.ErrorMessage != "" {
+						fmt.Fprintln(out, c.ErrorMessage)
+					}
+					fmt.Fprintln(out, "Fix what is listed and run the command again.")
+				}
+				switch {
+				case c.Install != nil:
+					printInstall(out, c)
+				case c.CanNewCommand:
+					fmt.Fprintf(out, "The command expired. Get a new one: goship cluster command %s\n", c.Name)
+				}
+			default:
+				return nil
+			}
+			if details && c.FailureDetails != "" {
+				fmt.Fprintln(out, strings.TrimRight(c.FailureDetails, "\n"))
 			}
 			return nil
 		}),
 	}
+	info.Flags().BoolVar(&details, "details", false, "also print what the server printed when it failed")
 
 	sizes := &cobra.Command{
 		Use:   "sizes <cluster>",
@@ -141,8 +174,21 @@ func newClusterCmd(app *App) *cobra.Command {
 		return app.Renderer().Message("Cluster %s disconnected.", args[0])
 	})
 
-	cmd.AddCommand(newClusterCreateCmd(app), info, sizes, resize, remove)
+	cmd.AddCommand(newClusterCreateCmd(app), info, newClusterRetryCmd(app), newClusterCommandCmd(app), sizes, resize, remove)
 	return cmd
+}
+
+// serverLine is what the server reported about itself, on one line.
+func serverLine(c *portal.Cluster) string {
+	s := c.Server
+	line := "Server: "
+	switch {
+	case c.Host != "" && c.Port != 0:
+		line += fmt.Sprintf("%s:%d, ", c.Host, c.Port)
+	case c.Host != "":
+		line += c.Host + ", "
+	}
+	return line + fmt.Sprintf("%d vCPU, %.1f GB of memory, %d GB of disk, %s", s.VCPU, float64(s.MemoryMiB)/1024, s.DiskGiB, s.System)
 }
 
 // ExitCode ends the process with that status. The command already said why
