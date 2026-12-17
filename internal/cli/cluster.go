@@ -67,8 +67,6 @@ func newClusterCmd(app *App) *cobra.Command {
 			if c.ResizeMessage != "" {
 				fmt.Fprintln(out, c.ResizeMessage)
 			}
-			// A command on show is never offered again: asking for a new one
-			// would replace it.
 			failed := c.Status == "error" || clusterWaiting(c)
 			switch {
 			case c.Status == "error":
@@ -76,6 +74,8 @@ func newClusterCmd(app *App) *cobra.Command {
 				if c.CanRetry {
 					fmt.Fprintf(out, "Try again: goship cluster retry %s\n", c.Name)
 				}
+				// A command on show is not offered again: a new one would
+				// replace it.
 				if c.CanNewCommand && c.Install == nil {
 					fmt.Fprintf(out, "New command: goship cluster command %s\n", c.Name)
 				}
