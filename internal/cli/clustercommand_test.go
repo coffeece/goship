@@ -33,8 +33,9 @@ func TestCommandPrintsANewCommand(t *testing.T) {
 	if !asked {
 		t.Error("no new command was asked for")
 	}
-	want := strings.Replace(serverBlock, "Valid until 15:04 UTC, for", "Valid until 15:04 UTC tomorrow, for", 1)
-	if !strings.Contains(out, want) {
+	want := strings.Replace(serverBlock, "Valid until 15:04 UTC, for", "Valid until 15:04 UTC tomorrow, for", 1) +
+		"Follow it: goship cluster info prod-1\n"
+	if !strings.HasSuffix(out, want) {
 		t.Errorf("output = %q, want %q", out, want)
 	}
 }

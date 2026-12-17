@@ -179,6 +179,7 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 				fmt.Fprintln(cmd.OutOrStdout())
 				printInstall(cmd.OutOrStdout(), created)
 				if noWait {
+					fmt.Fprintf(cmd.OutOrStdout(), "Follow it: goship cluster info %s\n", created.Name)
 					return nil
 				}
 			}

@@ -32,6 +32,7 @@ func newClusterCommandCmd(app *App) *cobra.Command {
 				return app.Renderer().Render(c)
 			}
 			printInstall(cmd.OutOrStdout(), c)
+			fmt.Fprintf(cmd.OutOrStdout(), "Follow it: goship cluster info %s\n", c.Name)
 			return nil
 		}),
 	}

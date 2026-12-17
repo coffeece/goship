@@ -686,6 +686,9 @@ func TestCreateWithServerPrintsTheCommandAndFollows(t *testing.T) {
 	if !strings.Contains(out, "--ip <address>\n\n→ Waiting for your server\n") {
 		t.Errorf("want one blank line between the command and the stages:\n%q", out)
 	}
+	if strings.Contains(out, "Follow it:") {
+		t.Errorf("the follow points at following it:\n%s", out)
+	}
 	if strings.Count(out, "Checking the server") != 2 {
 		t.Errorf("checking_server should be one step, begun once and done once:\n%s", out)
 	}
@@ -699,8 +702,8 @@ func TestCreateWithServerNoWait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, serverBlock) {
-		t.Errorf("output = %q", out)
+	if want := serverBlock + "Follow it: goship cluster info prod-1\n"; !strings.HasSuffix(out, want) {
+		t.Errorf("output = %q, want it to end with %q", out, want)
 	}
 }
 

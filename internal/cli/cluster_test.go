@@ -375,7 +375,7 @@ func TestInfoShowsAWaitingClustersCommand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(out, serverBlock) || strings.Contains(out, "Failure:") {
+		if !strings.HasSuffix(out, serverBlock) || strings.Contains(out, "Failure:") {
 			t.Errorf("output = %q", out)
 		}
 	})
