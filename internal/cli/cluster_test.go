@@ -520,3 +520,56 @@ func TestInfoWaitingClusterWhoseChecksFailed(t *testing.T) {
 		})
 	}
 }
+
+// Someone following an installation with info sees where it got to, in the
+// words the follow uses.
+func TestInfoShowsTheStageOfAnInstallation(t *testing.T) {
+	fixClock(t, time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC))
+	for _, tc := range []struct{ name, cluster, want string }{
+		{"checking", `{"id":"c1","name":"prod-1","status":"pending","stage":"checking_server"}`, "Stage: Checking the server\n"},
+		{"installing", `{"id":"c1","name":"prod-1","status":"provisioning","stage":"installing_k3s",` +
+			`"server":{"vcpu":4,"memory_mib":8192,"disk_gib":160,"system":"Ubuntu 24.04"}}`,
+			"Server: 4 vCPU, 8.0 GB of memory, 160 GB of disk, Ubuntu 24.04\nStage: Installing Kubernetes\n"},
+		{"a cloud machine", `{"id":"c1","name":"prod-1","status":"creating","stage":"creating_machine"}`, "Stage: Creating the machine\n"},
+		{"an unknown stage, cleaned", `{"id":"c1","name":"prod-1","status":"provisioning","stage":"tuning\u001b[2K"}`, "Stage: tuning\n"},
+		{"waiting", waitingCluster, "Stage: Waiting for your server\n" + serverBlock},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			infoAPI(t, tc.cluster)
+			out, err := run(t, "", "cluster", "info", "prod-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			noControl(t, out)
+			if !strings.Contains(out, tc.want) {
+				t.Errorf("output = %q, want %q", out, tc.want)
+			}
+		})
+	}
+
+	for _, tc := range []struct{ name, cluster string }{
+		{"active", `{"id":"c1","name":"prod-1","status":"active","stage":"measuring"}`},
+		{"failed", failedCluster},
+		{"resizing", `{"id":"c1","name":"prod-1","status":"resizing","stage":"stopping"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			infoAPI(t, tc.cluster)
+			out, err := run(t, "", "cluster", "info", "prod-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(out, "\nStage:") {
+				t.Errorf("output = %q", out)
+			}
+		})
+	}
+
+	infoAPI(t, `{"id":"c1","name":"prod-1","status":"provisioning","stage":"installing_k3s"}`)
+	out, err := run(t, "", "cluster", "info", "prod-1", "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "Stage:") || !strings.Contains(out, `"stage": "installing_k3s"`) {
+		t.Errorf("json = %q", out)
+	}
+}

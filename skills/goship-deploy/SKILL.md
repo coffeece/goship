@@ -137,15 +137,15 @@ script prints `FAIL` lines, it changed nothing on the server: the person fixes
 what each line names and runs the same command again.
 
 Once the person says they ran the command (or you ran it), follow it: read
-`goship_get_cluster` (CLI `goship cluster info <cluster>`) about every 30
-seconds, never in a tight loop, until `status` is `active` or `error`, and
-tell the person each new `stage`: `waiting_server` Waiting for your server,
-`checking_server` Checking the server, `installing_k3s` Installing
-Kubernetes, `installing_build` Installing the build service, `testing_ports`
-Testing the connection, `registering` Registering with GoShip, `measuring`
-Measuring capacity (a cloud machine starts with `creating_machine` Creating
-the machine and `waiting_ssh` Waiting for SSH). `next` in the result says what
-to do while it waits.
+`goship_get_cluster` (CLI `goship cluster info <cluster>`, its `Stage:` line)
+about every 30 seconds, never in a tight loop, until `status` is `active` or
+`error`, and tell the person each new `stage`: `waiting_server` Waiting for
+your server, `checking_server` Checking the server, `installing_k3s`
+Installing Kubernetes, `installing_build` Installing the build service,
+`testing_ports` Testing the connection, `registering` Registering with GoShip,
+`measuring` Measuring capacity (a cloud machine starts with `creating_machine`
+Creating the machine and `waiting_ssh` Waiting for SSH). `next` in the result
+says what to do while it waits.
 
 **When a cluster fails** (`status: error`, or a waiting cluster with
 `failure_code`): read `failure_code` and `error_message`, the sentence that

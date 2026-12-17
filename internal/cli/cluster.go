@@ -58,6 +58,9 @@ func newClusterCmd(app *App) *cobra.Command {
 			if c.Server != nil {
 				fmt.Fprintln(out, serverLine(c))
 			}
+			if stage := printable(c.Stage); stage != "" && c.Status != "active" && c.Status != "error" && c.Status != "resizing" {
+				fmt.Fprintf(out, "Stage: %s\n", stageTitle(stage))
+			}
 			if c.Status == "resizing" && c.Stage != "" {
 				fmt.Fprintf(out, "Resize stage: %s\n", c.Stage)
 			}
