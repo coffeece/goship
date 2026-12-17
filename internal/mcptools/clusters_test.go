@@ -550,3 +550,12 @@ func TestIPHintOnlyForACommandPipedToSudoSh(t *testing.T) {
 		})
 	}
 }
+
+// The installation refuses a host that is not an IP address once it issues
+// the build service's certificate.
+func TestCreateClusterHostIsAnIPv4Address(t *testing.T) {
+	desc := properties(t, toolsByName(t, Options{})["goship_create_cluster"])["host"]
+	if !strings.Contains(desc, "its public IPv4 address") || strings.Contains(desc, "hostname") {
+		t.Errorf("host: %q", desc)
+	}
+}

@@ -27,7 +27,7 @@ type CreateClusterArgs struct {
 	Region       string   `json:"region,omitempty" jsonschema:"cloud region slug (goship_list_cloud_regions)"`
 	Size         string   `json:"size,omitempty" jsonschema:"cloud machine size slug (goship_list_cloud_sizes)"`
 	Server       bool     `json:"server,omitempty" jsonschema:"true for a server the person already has; the answer carries a command to run on that server"`
-	Host         string   `json:"host,omitempty" jsonschema:"for automation that already holds a key: connect a machine over SSH, its hostname or IP; needs ssh_key. A person's server is added with server: true"`
+	Host         string   `json:"host,omitempty" jsonschema:"for automation that already holds a key: connect a machine over SSH, its public IPv4 address; needs ssh_key. A person's server is added with server: true"`
 	Port         int      `json:"port,omitempty" jsonschema:"SSH port, default 22"`
 	SSHUser      string   `json:"ssh_user,omitempty" jsonschema:"SSH user, default root"`
 	SSHKey       string   `json:"ssh_key,omitempty" jsonschema:"the private key itself (not a path) with access to the host"`

@@ -99,14 +99,15 @@ func TestClusterCreateHelpOffersNoKubeconfig(t *testing.T) {
 	}
 }
 
-// --host takes what the API does: a hostname or an IP address.
-func TestClusterCreateHostHelpTakesAHostname(t *testing.T) {
+// The installation refuses a host that is not an IP address once it issues
+// the build service's certificate.
+func TestClusterCreateHostHelpTakesAnIPv4Address(t *testing.T) {
 	out, err := run(t, "", "cluster", "create", "--help")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for l := range strings.SplitSeq(out, "\n") {
-		if strings.Contains(l, "--host string") && !strings.Contains(l, "hostname or IP") {
+		if strings.Contains(l, "--host string") && !strings.HasSuffix(l, " the server's public IPv4 address") {
 			t.Errorf("--host help: %q", l)
 		}
 	}
