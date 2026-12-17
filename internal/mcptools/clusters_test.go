@@ -354,6 +354,12 @@ func TestClusterToolsAdvertiseTheClusterAtTheTopLevel(t *testing.T) {
 		if _, ok := s.Properties["cluster"]; ok {
 			t.Errorf("%s output schema nests the cluster: %s", name, raw)
 		}
+		var hint struct {
+			Description string `json:"description"`
+		}
+		if err := json.Unmarshal(s.Properties["ip_hint"], &hint); err != nil || !strings.Contains(hint.Description, "give instead") {
+			t.Errorf("%s output schema does not say what ip_hint is: %s", name, s.Properties["ip_hint"])
+		}
 	}
 }
 

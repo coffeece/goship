@@ -38,7 +38,7 @@ type CreateClusterArgs struct {
 // next while it waits for its server.
 type ClusterView struct {
 	portal.Cluster
-	IPHint string `json:"ip_hint,omitempty"`
+	IPHint string `json:"ip_hint,omitempty" jsonschema:"the command to give instead when the server's public address is not the one it reaches the internet from; absent when that does not apply"`
 	Next   string `json:"next,omitempty"`
 }
 
