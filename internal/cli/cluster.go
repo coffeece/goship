@@ -67,9 +67,18 @@ func newClusterCmd(app *App) *cobra.Command {
 			if c.ResizeMessage != "" {
 				fmt.Fprintln(out, c.ResizeMessage)
 			}
+			// A command on show is never offered again: asking for a new one
+			// would replace it.
+			failed := c.Status == "error" || clusterWaiting(c)
 			switch {
 			case c.Status == "error":
-				printFailure(out, c)
+				printFailureReason(out, c)
+				if c.CanRetry {
+					fmt.Fprintf(out, "Try again: goship cluster retry %s\n", c.Name)
+				}
+				if c.CanNewCommand && c.Install == nil {
+					fmt.Fprintf(out, "New command: goship cluster command %s\n", c.Name)
+				}
 			case clusterWaiting(c):
 				// The server ran the command and failed its checks; the
 				// cluster still waits, for the command once fixed.
@@ -78,20 +87,17 @@ func newClusterCmd(app *App) *cobra.Command {
 					printFailureReason(out, c)
 				}
 				switch {
+				case c.Install != nil && checksFailed:
+					fmt.Fprintln(out, "Fix what is listed and run the command again.")
 				case c.Install != nil:
-					if checksFailed {
-						fmt.Fprintln(out, "Fix what is listed and run the command again.")
-					}
-					printInstall(out, c)
 				case c.CanNewCommand && checksFailed:
 					fmt.Fprintf(out, "Fix what is listed, then get a new command and run it: goship cluster command %s\n", c.Name)
 				case c.CanNewCommand:
 					fmt.Fprintf(out, "The command expired. Get a new one: goship cluster command %s\n", c.Name)
 				}
-			default:
-				return nil
 			}
-			if details && c.FailureDetails != "" {
+			printInstall(out, c)
+			if failed && details && c.FailureDetails != "" {
 				fmt.Fprintln(out, printableText(c.FailureDetails))
 			}
 			return nil

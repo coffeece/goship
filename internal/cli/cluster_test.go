@@ -573,3 +573,28 @@ func TestInfoShowsTheStageOfAnInstallation(t *testing.T) {
 		t.Errorf("json = %q", out)
 	}
 }
+
+// After `cluster command` on a failed or an active cluster, the API answers
+// the command while the status stays: info shows it, and offers no new one
+// that would replace it.
+func TestInfoShowsACommandWhateverTheStatus(t *testing.T) {
+	fixClock(t, time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC))
+	for _, tc := range []struct{ name, cluster string }{
+		{"failed", strings.Replace(failedCluster, `"by_command":true,`, `"by_command":true,"install":`+serverInstall+`,`, 1)},
+		{"active", `{"id":"c1","name":"prod-1","type":"vps","status":"active","host":"203.0.113.10","can_new_command":true,"install":` + serverInstall + `}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			infoAPI(t, tc.cluster)
+			out, err := run(t, "", "cluster", "info", "prod-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out, serverBlock) {
+				t.Errorf("output = %q, want the command block", out)
+			}
+			if strings.Contains(out, "goship cluster command") {
+				t.Errorf("offers a new command while one is on show:\n%s", out)
+			}
+		})
+	}
+}
