@@ -48,3 +48,32 @@ func TestNoToolPromisesTheSharedClusterAsADefault(t *testing.T) {
 		}
 	}
 }
+
+// An agent picks a tool by its description: the create tool must offer a
+// server the person has, and the two new tools say what they are for.
+func TestClusterServerToolsSayWhatTheyAreFor(t *testing.T) {
+	all := toolsByName(t, Options{})
+	for name, want := range map[string]string{
+		"goship_create_cluster":      "server",
+		"goship_retry_cluster":       "failed",
+		"goship_new_cluster_command": "new command",
+	} {
+		tl := all[name]
+		if tl == nil {
+			t.Errorf("%s is not registered", name)
+			continue
+		}
+		if !strings.Contains(tl.Description, want) {
+			t.Errorf("%s description = %q, want it to contain %q", name, tl.Description, want)
+		}
+	}
+	if tl := all["goship_create_cluster"]; tl != nil {
+		props := properties(t, tl)
+		if props["server"] != "true for a server the person already has; the answer carries a command to run on that server" {
+			t.Errorf("server = %q", props["server"])
+		}
+		if !strings.Contains(props["host"], "automation") {
+			t.Errorf("host = %q, want it to say it is for automation", props["host"])
+		}
+	}
+}

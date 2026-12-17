@@ -219,6 +219,8 @@ func TestEnvironmentAndClusterToolsAreRegistered(t *testing.T) {
 		"goship_get_cluster":         read,
 		"goship_list_cluster_sizes":  read,
 		"goship_create_cluster":      write,
+		"goship_retry_cluster":       write,
+		"goship_new_cluster_command": write,
 		"goship_resize_cluster":      destructive,
 		"goship_delete_cluster":      destructive,
 	} {
