@@ -437,9 +437,12 @@ before any of those. The project domain tools
 environment of a rule themselves. Environments, clusters, cloud accounts and database servers
 belong to the organization (`goship_list_environments`, `goship_list_clusters`,
 `goship_create_cluster`…) and take `org` only. A tool that deletes something
-should be given `environment` explicitly. `goship_create_cluster` takes an SSH key
-as its contents; add a server from the terminal instead
-(`goship cluster create <name> --server`, which needs no key).
+should be given `environment` explicitly. `goship_create_cluster` with
+`server: true` adds a server you already have: the answer's `install.command`
+is one command to run on it, and nothing asks for a key or a password.
+`goship_retry_cluster` tries a failed installation again from the stage that
+failed, and `goship_new_cluster_command` gives a new command (the previous one
+stops working).
 
 If the server does not connect, check that `goship version` works in the shell
 the client was started from. "not logged in" means `goship login` has not been
