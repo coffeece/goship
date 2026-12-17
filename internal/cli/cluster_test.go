@@ -474,13 +474,13 @@ func TestInfoAsJSONKeepsWhatTheServerReported(t *testing.T) {
 }
 
 func TestInfoDropsBidiControlsFromTheDetails(t *testing.T) {
-	infoAPI(t, strings.Replace(failedCluster, `"failure_details":"k3s: exit 1\nsee the journal"`, `"failure_details":"abc‮def"`, 1))
+	infoAPI(t, strings.Replace(failedCluster, `"failure_details":"k3s: exit 1\nsee the journal"`, `"failure_details":"abc\u202edef"`, 1))
 
 	out, err := run(t, "", "cluster", "info", "prod-1", "--details")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "\nabcdef\n") || strings.ContainsRune(out, '‮') {
+	if !strings.Contains(out, "\nabcdef\n") || strings.ContainsRune(out, '\u202e') {
 		t.Errorf("output = %q", out)
 	}
 }
@@ -493,7 +493,7 @@ func TestInfoWaitingClusterWhoseChecksFailed(t *testing.T) {
 	const reason = "Failure: not_enough_memory\nThe server has 1 GB of memory; it needs 2 GB.\n"
 	for _, tc := range []struct {
 		name, cluster, want string
-		not             []string
+		not                 []string
 	}{
 		{"a command on show", strings.Replace(waitingCluster, `"by_command":true,`, `"by_command":true,`+failed, 1),
 			reason + "Fix what is listed and run the command again.\n" + serverBlock, nil},
