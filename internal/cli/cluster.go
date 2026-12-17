@@ -69,14 +69,19 @@ func newClusterCmd(app *App) *cobra.Command {
 				printFailure(out, c)
 			case clusterWaiting(c):
 				// The server ran the command and failed its checks; the
-				// cluster still waits, for the same command once fixed.
-				if c.FailureCode != "" {
+				// cluster still waits, for the command once fixed.
+				checksFailed := c.FailureCode != ""
+				if checksFailed {
 					printFailureReason(out, c)
-					fmt.Fprintln(out, "Fix what is listed and run the command again.")
 				}
 				switch {
 				case c.Install != nil:
+					if checksFailed {
+						fmt.Fprintln(out, "Fix what is listed and run the command again.")
+					}
 					printInstall(out, c)
+				case c.CanNewCommand && checksFailed:
+					fmt.Fprintf(out, "Fix what is listed, then get a new command and run it: goship cluster command %s\n", c.Name)
 				case c.CanNewCommand:
 					fmt.Fprintf(out, "The command expired. Get a new one: goship cluster command %s\n", c.Name)
 				}

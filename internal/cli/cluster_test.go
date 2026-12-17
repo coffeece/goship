@@ -484,3 +484,39 @@ func TestInfoDropsBidiControlsFromTheDetails(t *testing.T) {
 		t.Errorf("output = %q", out)
 	}
 }
+
+// A server that failed its checks leaves the cluster waiting; what to do next
+// depends on whether a command is on show and whether the caller may get one.
+func TestInfoWaitingClusterWhoseChecksFailed(t *testing.T) {
+	fixClock(t, time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC))
+	const failed = `"failure_code":"not_enough_memory","error_message":"The server has 1 GB of memory; it needs 2 GB.",`
+	const reason = "Failure: not_enough_memory\nThe server has 1 GB of memory; it needs 2 GB.\n"
+	for _, tc := range []struct {
+		name, cluster, want string
+		not             []string
+	}{
+		{"a command on show", strings.Replace(waitingCluster, `"by_command":true,`, `"by_command":true,`+failed, 1),
+			reason + "Fix what is listed and run the command again.\n" + serverBlock, nil},
+		{"no command, may get one", `{"id":"c1","name":"prod-1","status":"pending","stage":"waiting_server",` + failed + `"can_new_command":true}`,
+			reason + "Fix what is listed, then get a new command and run it: goship cluster command prod-1\n",
+			[]string{"The command expired", "run the command again"}},
+		{"no command, may not get one", `{"id":"c1","name":"prod-1","status":"pending","stage":"waiting_server",` + failed[:len(failed)-1] + `}`,
+			reason, []string{"Fix what", "command"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			infoAPI(t, tc.cluster)
+			out, err := run(t, "", "cluster", "info", "prod-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasSuffix(out, tc.want) {
+				t.Errorf("output = %q, want it to end with %q", out, tc.want)
+			}
+			for _, not := range tc.not {
+				if strings.Contains(out, not) {
+					t.Errorf("output = %q, has %q", out, not)
+				}
+			}
+		})
+	}
+}
