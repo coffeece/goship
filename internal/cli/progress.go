@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coffeece/goship/internal/portal"
 	"golang.org/x/term"
@@ -36,6 +37,13 @@ var stepTitles = map[string]string{
 	"registering":      "Registering with GoShip",
 	"measuring":        "Measuring capacity",
 }
+
+// clusterStages are the stages a cluster's installation can show.
+var clusterStages = []string{"creating_machine", "waiting_ssh", "waiting_server", "checking_server",
+	"installing_k3s", "installing_build", "testing_ports", "registering", "measuring"}
+
+// minTitleWidth is the columns a step's title takes in a live row.
+const minTitleWidth = 12
 
 const (
 	// maxStepLines is how much of a step's output is kept to print should it
@@ -90,7 +98,10 @@ type progress struct {
 	color bool
 	width int
 	tick  time.Duration // spinner interval; 0 means no spinner
-	now   func() time.Time
+	// titleWidth is the columns a live row gives a title, for steps whose
+	// titles are known to be longer than minTitleWidth.
+	titleWidth int
+	now        func() time.Time
 
 	mu          sync.Mutex
 	header      string
@@ -500,7 +511,11 @@ func (p *progress) liveRow(s *step) string {
 	if s.state == stepRunning {
 		end = p.now()
 	}
-	row := fmt.Sprintf("  %s %-12s %-28s %6s", mark, s.title(), truncate(s.detail, 28), fmtDuration(end.Sub(s.start)))
+	width := max(minTitleWidth, p.titleWidth)
+	for _, st := range p.steps {
+		width = max(width, utf8.RuneCountInString(st.title()))
+	}
+	row := fmt.Sprintf("  %s %-*s %-28s %6s", mark, width, s.title(), truncate(s.detail, 28), fmtDuration(end.Sub(s.start)))
 	return strings.TrimRight(row, " ")
 }
 

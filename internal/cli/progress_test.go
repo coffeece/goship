@@ -338,3 +338,35 @@ func TestLiveTailDropsBidiControls(t *testing.T) {
 		t.Errorf("frame = %q", f)
 	}
 }
+
+// A cluster's stage titles are longer than a deploy's: its rows pad to the
+// longest so the durations line up.
+func TestLiveRowsOfAClusterLineUp(t *testing.T) {
+	p := newClusterProgress(&strings.Builder{}, false)
+	p.mode = modeLive
+	for _, stage := range []string{"waiting_server", "checking_server", "installing_build", "measuring"} {
+		p.Begin(stage)
+		p.Done(stage, "")
+	}
+	var widths []int
+	for _, s := range p.steps {
+		row := p.liveRow(s)
+		widths = append(widths, len([]rune(row))-len([]rune(fmtDuration(s.end.Sub(s.start)))))
+	}
+	for _, w := range widths[1:] {
+		if w != widths[0] {
+			t.Fatalf("durations start at different columns: %v", widths)
+		}
+	}
+}
+
+// A deploy's rows keep the 12-column title.
+func TestLiveRowsOfADeployAreUnchanged(t *testing.T) {
+	p, _, clk := newTestProgress(modeLive)
+	send(t, p, stepEv("build", "start", ""))
+	clk.advance(2 * time.Second)
+	send(t, p, stepEv("build", "done", "image v7"))
+	if got, want := p.liveRow(p.steps[0]), "  ✓ Build        image v7                       2.0s"; got != want {
+		t.Errorf("row = %q, want %q", got, want)
+	}
+}

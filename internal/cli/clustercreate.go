@@ -356,7 +356,7 @@ func followCluster(ctx context.Context, client *portal.Client, o followOpts) err
 		defer cancel()
 	}
 
-	p := newProgress(o.out, o.verbose)
+	p := newClusterProgress(o.out, o.verbose)
 	retrier := &pollRetrier{errw: o.errw}
 	last := ""
 	waiting := o.waiting
@@ -423,6 +423,16 @@ func followCluster(ctx context.Context, client *portal.Client, o followOpts) err
 		case <-ticker.C:
 		}
 	}
+}
+
+// newClusterProgress is a progress view whose live rows fit every stage
+// title of a cluster, so their durations line up.
+func newClusterProgress(out io.Writer, verbose bool) *progress {
+	p := newProgress(out, verbose)
+	for _, stage := range clusterStages {
+		p.titleWidth = max(p.titleWidth, utf8.RuneCountInString(stageTitle(stage)))
+	}
+	return p
 }
 
 // clusterWaiting says the cluster waits for its server to run the command.
