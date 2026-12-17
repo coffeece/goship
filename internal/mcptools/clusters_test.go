@@ -452,6 +452,13 @@ func TestGetClusterCarriesTheFailure(t *testing.T) {
 	checksFailed := `{"id":"c-prod","name":"prod-1","status":"pending","stage":"waiting_server","failure_code":"port_in_use",` +
 		`"error_message":"Port 6443 is in use on the server.","can_new_command":true,"install":` + serverInstall + `}`
 	expired := `{"id":"c-prod","name":"prod-1","status":"pending","stage":"waiting_server","by_command":true,"can_new_command":true}`
+	checksFailedExpired := `{"id":"c-prod","name":"prod-1","status":"pending","stage":"waiting_server","failure_code":"port_in_use",` +
+		`"error_message":"Port 6443 is in use on the server.","can_new_command":true}`
+	checksFailedReadOnly := `{"id":"c-prod","name":"prod-1","status":"pending","stage":"waiting_server","failure_code":"port_in_use",` +
+		`"error_message":"Port 6443 is in use on the server."}`
+	activeNewCommand := `{"id":"c-prod","name":"prod-1","status":"active","stage":"measuring","install":` + serverInstall + `}`
+	const checks = "The server did not pass its checks: fix what the sentence names and run the same command again."
+	const expiredNext = "The command expired: call goship_new_cluster_command."
 
 	for _, c := range []struct {
 		name, read string
@@ -477,13 +484,30 @@ func TestGetClusterCarriesTheFailure(t *testing.T) {
 			}
 		}},
 		{"waiting after failed checks", checksFailed, func(t *testing.T, got map[string]any) {
-			if got["failure_code"] != "port_in_use" || got["install"] == nil ||
-				got["next"] != "The server did not pass its checks: fix what the sentence names and run the same command again." {
+			if got["failure_code"] != "port_in_use" || got["install"] == nil || got["next"] != checks {
 				t.Errorf("result %v", got)
 			}
 		}},
 		{"waiting with the command expired", expired, func(t *testing.T, got map[string]any) {
-			if _, ok := got["install"]; ok || got["next"] != "The command expired: call goship_new_cluster_command." {
+			if _, ok := got["install"]; ok || got["next"] != expiredNext {
+				t.Errorf("result %v", got)
+			}
+		}},
+		// A dead command is never to be run again: the way on is a new one.
+		{"failed checks with the command expired", checksFailedExpired, func(t *testing.T, got map[string]any) {
+			if _, ok := got["install"]; ok || got["next"] != expiredNext {
+				t.Errorf("result %v", got)
+			}
+		}},
+		// A caller who may not manage clusters sees no command, and still learns
+		// what the person has to do on the server.
+		{"failed checks, read by someone who cannot manage clusters", checksFailedReadOnly, func(t *testing.T, got map[string]any) {
+			if got["next"] != checks {
+				t.Errorf("result %v", got)
+			}
+		}},
+		{"active with a new command", activeNewCommand, func(t *testing.T, got map[string]any) {
+			if got["next"] != handOver || got["ip_hint"] != wantIPHint {
 				t.Errorf("result %v", got)
 			}
 		}},

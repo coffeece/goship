@@ -58,14 +58,18 @@ func clusterView(c *portal.Cluster) ClusterView {
 // waitingNext is what to do about a cluster that waits for its server, or
 // that a new command was just issued for.
 func waitingNext(c *portal.Cluster) string {
+	const checks = "The server did not pass its checks: fix what the sentence names and run the same command again."
 	waiting := c.Status == "pending" && c.Stage == "waiting_server"
 	switch {
-	case waiting && c.FailureCode != "":
-		return "The server did not pass its checks: fix what the sentence names and run the same command again."
+	case waiting && c.FailureCode != "" && c.Install != nil:
+		return checks
 	case c.Install != nil:
 		return handOverCommand
+	// An expired command is never to be run again, failed checks or not.
 	case waiting && c.CanNewCommand:
 		return "The command expired: call goship_new_cluster_command."
+	case waiting && c.FailureCode != "":
+		return checks
 	}
 	return ""
 }
