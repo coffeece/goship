@@ -110,7 +110,10 @@ cluster named in `goship_list_environments`).
 nothing can be deployed there yet. Tell the person in one line, quote the API's
 sentence with its link, and offer to add a cluster with `goship_create_cluster`
 (a server they already have, or a connected cloud account). Create
-it only with their go-ahead and after naming the size and the monthly price.
+it only with their go-ahead and after naming the size and the monthly price;
+for a server they already have no size is chosen, and the monthly price
+follows the server's size and shows on the cluster's dashboard page once the
+server has reported: say that, never guess a figure.
 Never fall back to another environment.
 
 **A server the person already has** (a rented VPS, a machine of their own),
@@ -400,7 +403,9 @@ rotate).
   `goship_delete_environment` is refused while any project still holds apps,
   databases or volumes in it.
 - Clusters, only when the user asks (creating one is billed monthly: name the
-  size and price and confirm first). `goship_create_cluster` takes one of
+  size and price and confirm first; for a server the user already has, say the
+  price follows the server's size and shows on the cluster's dashboard page
+  once it has reported, never a guessed figure). `goship_create_cluster` takes one of
   three ways in: `server: true` adds a server the user already has (see "A
   server the person already has" above); `cloud_account` with
   `region` and `size` provisions a machine on a connected cloud account
