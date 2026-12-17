@@ -48,9 +48,15 @@ func printInstall(w io.Writer, c *portal.Cluster) {
 	fmt.Fprintf(w, "Run this on your server:\n\n  %s\n\n", command)
 
 	expires := in.ExpiresAt.UTC()
-	when := expires.Format("15:04") + " UTC"
-	if expires.Format(time.DateOnly) != clock().UTC().Format(time.DateOnly) {
-		when += " tomorrow"
+	today := clock().UTC()
+	var when string
+	switch expires.Format(time.DateOnly) {
+	case today.Format(time.DateOnly):
+		when = expires.Format("15:04 UTC")
+	case today.AddDate(0, 0, 1).Format(time.DateOnly):
+		when = expires.Format("15:04 UTC") + " tomorrow"
+	default:
+		when = expires.Format("2006-01-02 15:04 UTC")
 	}
 	fmt.Fprintf(w, "Valid until %s, for one server.\n", when)
 

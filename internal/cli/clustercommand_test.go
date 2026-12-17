@@ -114,3 +114,25 @@ func TestInstallOffersIPOnlyForAPipeToSudoSh(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallSaysUntilWhen(t *testing.T) {
+	var c portal.Cluster
+	if err := json.Unmarshal([]byte(waitingCluster), &c); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		now  time.Time
+		want string
+	}{
+		{time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC), "Valid until 15:04 UTC, for one server.\n"},
+		{time.Date(2026, 12, 16, 20, 0, 0, 0, time.UTC), "Valid until 15:04 UTC tomorrow, for one server.\n"},
+		{time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC), "Valid until 2026-12-17 15:04 UTC, for one server.\n"},
+	} {
+		fixClock(t, tc.now)
+		var out strings.Builder
+		printInstall(&out, &c)
+		if !strings.Contains(out.String(), tc.want) {
+			t.Errorf("now %s: %q, want %q", tc.now, out.String(), tc.want)
+		}
+	}
+}
