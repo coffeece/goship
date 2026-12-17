@@ -257,6 +257,10 @@ func TestEndpoints(t *testing.T) {
 			_, err := c.CreateCluster(ctx, "acme", CreateClusterRequest{Name: "box", CloudAccountID: "acc1", Region: "nyc1", Size: "s-1vcpu-1gb"})
 			return err
 		}},
+		{"create cluster with a server", "POST", "/api/v1/orgs/acme/clusters", `{"name":"prod-1","server":true}`, func(ctx context.Context, c *Client) error {
+			_, err := c.CreateCluster(ctx, "acme", CreateClusterRequest{Name: "prod-1", Server: true})
+			return err
+		}},
 		{"cluster sizes", "GET", "/api/v1/orgs/acme/clusters/c1/sizes", "", func(ctx context.Context, c *Client) error {
 			_, err := c.ClusterSizes(ctx, "acme", "c1")
 			return err
