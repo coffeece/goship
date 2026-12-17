@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/coffeece/goship/internal/portal"
 )
 
 func TestCommandPrintsANewCommand(t *testing.T) {
@@ -79,6 +82,35 @@ func TestInstallCleansWhatTheAPISent(t *testing.T) {
 	for _, want := range []string{"  curl -fsSL https://goship.sh/install/abc123 | sudo sh\n", "22 to 198.51.100.7; 80 to everyone."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%q", want, out)
+		}
+	}
+}
+
+// installCluster is a waiting cluster whose install carries command.
+func installCluster(command string) string {
+	return strings.Replace(waitingCluster, `"command":"curl -fsSL https://goship.sh/install/abc123 | sudo sh"`, `"command":"`+command+`"`, 1)
+}
+
+// The --ip line extends a piped `sudo sh` only; another wording of the command
+// would make it a broken line.
+func TestInstallOffersIPOnlyForAPipeToSudoSh(t *testing.T) {
+	fixClock(t, time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC))
+	for _, tc := range []struct{ command, want string }{
+		{"curl -fsSL https://goship.sh/install/abc123 | sudo sh  ", "from: curl -fsSL https://goship.sh/install/abc123 | sudo sh -s -- --ip <address>\n"},
+		{"curl -fsSL https://goship.sh/install/abc123 -o /tmp/i && sudo sh /tmp/i", ""},
+	} {
+		var c portal.Cluster
+		if err := json.Unmarshal([]byte(installCluster(tc.command)), &c); err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		printInstall(&out, &c)
+		got := out.String()
+		if !strings.Contains(got, "Valid until") {
+			t.Errorf("%q: no block:\n%s", tc.command, got)
+		}
+		if tc.want == "" && strings.Contains(got, "--ip") || tc.want != "" && !strings.HasSuffix(got, tc.want) {
+			t.Errorf("%q:\n%s", tc.command, got)
 		}
 	}
 }

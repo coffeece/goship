@@ -57,8 +57,11 @@ func printInstall(w io.Writer, c *portal.Cluster) {
 	if groups := firewallGroups(in.Ports); len(groups) > 0 {
 		fmt.Fprintf(w, "Open at your provider's firewall: %s.\n", strings.Join(groups, "; "))
 	}
-	// Through a pipe, sh takes the script's own arguments after -s --.
-	fmt.Fprintf(w, "If your server's public address is not the one it reaches the internet from: %s -s -- --ip <address>\n", command)
+	// Through a pipe, sh takes the script's own arguments after -s --. Any
+	// other wording of the command would turn the line into a broken one.
+	if piped := strings.TrimRight(command, " "); strings.HasSuffix(piped, "| sudo sh") {
+		fmt.Fprintf(w, "If your server's public address is not the one it reaches the internet from: %s -s -- --ip <address>\n", piped)
+	}
 }
 
 // firewallGroups are the ports grouped by where they must be open from, in
