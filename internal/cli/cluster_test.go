@@ -472,3 +472,15 @@ func TestInfoAsJSONKeepsWhatTheServerReported(t *testing.T) {
 		t.Errorf("failure_details = %q", got.FailureDetails)
 	}
 }
+
+func TestInfoDropsBidiControlsFromTheDetails(t *testing.T) {
+	infoAPI(t, strings.Replace(failedCluster, `"failure_details":"k3s: exit 1\nsee the journal"`, `"failure_details":"abc‮def"`, 1))
+
+	out, err := run(t, "", "cluster", "info", "prod-1", "--details")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "\nabcdef\n") || strings.ContainsRune(out, '‮') {
+		t.Errorf("output = %q", out)
+	}
+}

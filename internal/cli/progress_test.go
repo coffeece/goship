@@ -327,3 +327,14 @@ func TestBillingLineComesBeforeTheAddress(t *testing.T) {
 		})
 	}
 }
+
+// Bidirectional controls would reorder what the person reads.
+func TestLiveTailDropsBidiControls(t *testing.T) {
+	p, _, _ := newTestProgress(modeLive)
+	send(t, p, stepEv("build", "start", ""),
+		outputEv("build", "abc‮def⁦g⁩‎h‏؜i‪j‬k\n"))
+	f := p.frame()
+	if len(f) != 2 || f[1] != "      │ abcdefghijk" {
+		t.Errorf("frame = %q", f)
+	}
+}
