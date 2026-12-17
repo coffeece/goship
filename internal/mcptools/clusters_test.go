@@ -244,7 +244,7 @@ const (
 		`{"port":80,"from":"anywhere","purpose":"apps"},{"port":443,"from":"anywhere","purpose":"apps"}]}`
 	waitingCluster = `{"id":"c-prod","name":"prod-1","type":"vps","status":"pending","stage":"waiting_server","by_command":true,"can_new_command":true,"install":` + serverInstall + `}`
 
-	handOver   = "Give this command to the person to run on their server, or run it yourself only over a shell you already have there. Never ask for a private key or a password."
+	handOver   = "Give install.command to the person to run on their server, with the ports in install.ports to open at the firewall, or run it yourself only over a shell you already have there. Never ask for a private key or a password."
 	wantIPHint = "If the server's public address is not the one it reaches the internet from, append to the command:  -s -- --ip <address>"
 )
 
@@ -285,21 +285,75 @@ func structured(t *testing.T, res *mcp.CallToolResult) map[string]any {
 	return out
 }
 
-// checkInstallResult is the answer that hands over a command: the command,
-// until when it works, the ports and the address they open to, and who runs it.
+// checkInstallResult is the answer that hands over a command: the cluster
+// as a read shows it, its install as the API answered it (the command, until
+// when it works, the ports and the address they open to), and who runs it.
 func checkInstallResult(t *testing.T, got map[string]any) {
 	t.Helper()
-	cluster, _ := got["cluster"].(map[string]any)
-	ports, _ := got["ports"].([]any)
-	if cluster["name"] != "prod-1" || cluster["stage"] != "waiting_server" ||
-		got["command"] != serverCommand || got["expires_at"] != "2026-12-16T15:04:00Z" ||
-		got["goship_address"] != "198.51.100.7" || len(ports) != 6 ||
+	install, _ := got["install"].(map[string]any)
+	ports, _ := install["ports"].([]any)
+	if got["name"] != "prod-1" || got["stage"] != "waiting_server" ||
+		install["command"] != serverCommand || install["expires_at"] != "2026-12-16T15:04:00Z" ||
+		install["goship_address"] != "198.51.100.7" || len(ports) != 6 ||
 		got["ip_hint"] != wantIPHint || got["next"] != handOver {
 		raw, _ := json.Marshal(got)
-		t.Errorf("result %s", raw)
+		t.Fatalf("result %s", raw)
 	}
 	if first, _ := ports[0].(map[string]any); first["port"] != float64(22) || first["from"] != "198.51.100.7" {
 		t.Errorf("first port %v", ports[0])
+	}
+	for _, key := range []string{"cluster", "command", "expires_at", "ports", "goship_address"} {
+		if _, ok := got[key]; ok {
+			t.Errorf("%s at the top level of %v", key, got)
+		}
+	}
+}
+
+// A cluster created on a cloud account is answered as before: the cluster
+// itself, with nothing about a command.
+func TestCreateClusterOnTheCloudAnswersTheClusterAsBefore(t *testing.T) {
+	url := clustersAPI(t, func(*http.Request, string) {})
+	cs := session(t, fakeClients{url: url, token: "tok", org: "acme"}, Options{})
+	res := call(t, cs, "goship_create_cluster", map[string]any{"name": "edge", "cloud_account": "prod-do", "region": "nyc3", "size": "s-1vcpu-1gb"})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	got := structured(t, res)
+	if got["id"] != "c-new" || got["name"] != "edge" || got["status"] != "provisioning" {
+		t.Errorf("result %v", got)
+	}
+	for _, key := range []string{"cluster", "next", "ip_hint", "install"} {
+		if _, ok := got[key]; ok {
+			t.Errorf("%s in a cloud create's result %v", key, got)
+		}
+	}
+}
+
+// What a client is told the cluster tools answer is the cluster's own fields
+// at the top level, beside next and ip_hint.
+func TestClusterToolsAdvertiseTheClusterAtTheTopLevel(t *testing.T) {
+	all := toolsByName(t, Options{})
+	for _, name := range []string{"goship_get_cluster", "goship_create_cluster", "goship_retry_cluster", "goship_new_cluster_command"} {
+		tl := all[name]
+		if tl == nil {
+			t.Errorf("%s is not registered", name)
+			continue
+		}
+		raw, _ := json.Marshal(tl.OutputSchema)
+		var s struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		}
+		if err := json.Unmarshal(raw, &s); err != nil {
+			t.Fatalf("%s output schema %s: %v", name, raw, err)
+		}
+		for _, key := range []string{"id", "name", "status", "stage", "failure_code", "install", "next", "ip_hint"} {
+			if _, ok := s.Properties[key]; !ok {
+				t.Errorf("%s output schema lacks %s: %s", name, key, raw)
+			}
+		}
+		if _, ok := s.Properties["cluster"]; ok {
+			t.Errorf("%s output schema nests the cluster: %s", name, raw)
+		}
 	}
 }
 

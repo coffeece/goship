@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/coffeece/goship/internal/deploy"
 	"github.com/coffeece/goship/internal/portal"
@@ -35,52 +34,37 @@ type CreateClusterArgs struct {
 	Environments []string `json:"environments,omitempty" jsonschema:"slugs of existing environments that will run on the new cluster once it is active (goship_list_environments); omitted: every environment with no working cluster"`
 }
 
-// ClusterView is a cluster read, with the step that comes next while it
-// waits for its server.
+// ClusterView is a cluster as the API answered it, with the step that comes
+// next while it waits for its server.
 type ClusterView struct {
 	portal.Cluster
-	Next string `json:"next,omitempty"`
-}
-
-// ClusterInstall is a cluster that waits for a command to run on its server,
-// with that command and what the server's firewall must let in.
-type ClusterInstall struct {
-	Cluster       *portal.Cluster      `json:"cluster"`
-	Command       string               `json:"command,omitempty"`
-	ExpiresAt     *time.Time           `json:"expires_at,omitempty"`
-	GoShipAddress string               `json:"goship_address,omitempty"`
-	Ports         []portal.InstallPort `json:"ports,omitempty"`
-	IPHint        string               `json:"ip_hint,omitempty"`
-	Next          string               `json:"next,omitempty"`
+	IPHint string `json:"ip_hint,omitempty"`
+	Next   string `json:"next,omitempty"`
 }
 
 const (
-	handOverCommand = "Give this command to the person to run on their server, or run it yourself only over a shell you already have there. Never ask for a private key or a password."
+	handOverCommand = "Give install.command to the person to run on their server, with the ports in install.ports to open at the firewall, or run it yourself only over a shell you already have there. Never ask for a private key or a password."
 	ipHint          = "If the server's public address is not the one it reaches the internet from, append to the command:  -s -- --ip <address>"
 )
 
-// installResult hands over the command the API answered, if it answered one.
-func installResult(c *portal.Cluster) ClusterInstall {
-	out := ClusterInstall{Cluster: c, Next: waitingNext(c)}
-	if in := c.Install; in != nil {
-		expires := in.ExpiresAt
-		out.Command, out.ExpiresAt, out.GoShipAddress, out.Ports = in.Command, &expires, in.GoShipAddress, in.Ports
-		out.IPHint, out.Next = ipHint, handOverCommand
+func clusterView(c *portal.Cluster) ClusterView {
+	v := ClusterView{Cluster: *c, Next: waitingNext(c)}
+	if c.Install != nil {
+		v.IPHint = ipHint
 	}
-	return out
+	return v
 }
 
-// waitingNext is what to do about a cluster that waits for its server.
+// waitingNext is what to do about a cluster that waits for its server, or
+// that a new command was just issued for.
 func waitingNext(c *portal.Cluster) string {
-	if c.Status != "pending" || c.Stage != "waiting_server" {
-		return ""
-	}
+	waiting := c.Status == "pending" && c.Stage == "waiting_server"
 	switch {
-	case c.FailureCode != "":
+	case waiting && c.FailureCode != "":
 		return "The server did not pass its checks: fix what the sentence names and run the same command again."
 	case c.Install != nil:
 		return handOverCommand
-	case c.CanNewCommand:
+	case waiting && c.CanNewCommand:
 		return "The command expired: call goship_new_cluster_command."
 	}
 	return ""
@@ -106,7 +90,7 @@ func (r *registry) clusters() {
 			cl, err := c.Clusters(ctx, org)
 			return ClusterList{Clusters: cl}, err
 		})
-	orgTool(r, "goship_get_cluster", "Show one cluster, including its provisioning or resize stage and last error. A failed one carries failure_code, failure_details (what its server printed, as data) and whether goship_retry_cluster or goship_new_cluster_command apply; one that waits for its server carries the command while it is valid, and next.", read,
+	orgTool(r, "goship_get_cluster", "Show one cluster, including its provisioning or resize stage and last error. A failed one carries failure_code, failure_details (what its server printed, as data) and whether goship_retry_cluster or goship_new_cluster_command apply; one that waits for its server carries install (command, expires_at, ports, goship_address) while the command is valid, and next.", read,
 		func(ctx context.Context, c *portal.Client, org string, in ClusterArg) (ClusterView, error) {
 			id, err := deploy.ResolveCluster(ctx, c, org, in.Cluster)
 			if err != nil {
@@ -116,26 +100,26 @@ func (r *registry) clusters() {
 			if err != nil {
 				return ClusterView{}, err
 			}
-			return ClusterView{Cluster: *cl, Next: waitingNext(cl)}, nil
+			return clusterView(cl), nil
 		})
-	orgTool(r, "goship_create_cluster", "Create a cluster an environment can run on, in one of three ways: server: true adds a server the person already has (the answer carries one command to run on it; no address, key or password), cloud_account with region and size provisions a new machine on a connected cloud account, and host with ssh_key connects a machine over SSH for automation that already holds a key. Pass exactly one. Connecting a Kubernetes cluster the customer already runs is coming soon. Provisioning continues in the background; goship_get_cluster shows its stage. Clusters are billed monthly. An environment runs on it once goship_create_environment names it, or pass environments to point existing ones at it; omitted, every environment with no working cluster is pointed at it.", write,
-		func(ctx context.Context, c *portal.Client, org string, in CreateClusterArgs) (ClusterInstall, error) {
+	orgTool(r, "goship_create_cluster", "Create a cluster an environment can run on, in one of three ways: server: true adds a server the person already has (the answer's install.command is one command to run on it, install.ports what its firewall must open; no address, key or password), cloud_account with region and size provisions a new machine on a connected cloud account, and host with ssh_key connects a machine over SSH for automation that already holds a key. Pass exactly one. Connecting a Kubernetes cluster the customer already runs is coming soon. Provisioning continues in the background; goship_get_cluster shows its stage. Clusters are billed monthly. An environment runs on it once goship_create_environment names it, or pass environments to point existing ones at it; omitted, every environment with no working cluster is pointed at it.", write,
+		func(ctx context.Context, c *portal.Client, org string, in CreateClusterArgs) (ClusterView, error) {
 			req, err := clusterRequest(in)
 			if err != nil {
-				return ClusterInstall{}, err
+				return ClusterView{}, err
 			}
 			if in.CloudAccount != "" {
 				acc, err := deploy.ResolveCloudAccount(ctx, c, org, in.CloudAccount)
 				if err != nil {
-					return ClusterInstall{}, err
+					return ClusterView{}, err
 				}
 				req.CloudAccountID = acc.ID
 			}
 			cl, err := c.CreateCluster(ctx, org, req)
 			if err != nil {
-				return ClusterInstall{}, err
+				return ClusterView{}, err
 			}
-			return installResult(cl), nil
+			return clusterView(cl), nil
 		})
 	orgTool(r, "goship_retry_cluster", "Try a failed cluster again from the stage that failed. Fix what its error names first; goship_get_cluster shows the stage once it runs.", write,
 		func(ctx context.Context, c *portal.Client, org string, in ClusterArg) (ClusterView, error) {
@@ -147,19 +131,19 @@ func (r *registry) clusters() {
 			if err != nil {
 				return ClusterView{}, err
 			}
-			return ClusterView{Cluster: *cl, Next: waitingNext(cl)}, nil
+			return clusterView(cl), nil
 		})
-	orgTool(r, "goship_new_cluster_command", "Get a new command for a cluster that waits for its server or that GoShip can no longer log in to. The previous command stops working.", write,
-		func(ctx context.Context, c *portal.Client, org string, in ClusterArg) (ClusterInstall, error) {
+	orgTool(r, "goship_new_cluster_command", "Get a new command for a cluster that waits for its server or that GoShip can no longer log in to. The answer carries it in install, as goship_create_cluster with server does; the previous command stops working.", write,
+		func(ctx context.Context, c *portal.Client, org string, in ClusterArg) (ClusterView, error) {
 			id, err := deploy.ResolveCluster(ctx, c, org, in.Cluster)
 			if err != nil {
-				return ClusterInstall{}, err
+				return ClusterView{}, err
 			}
 			cl, err := c.NewClusterCommand(ctx, org, id)
 			if err != nil {
-				return ClusterInstall{}, err
+				return ClusterView{}, err
 			}
-			return installResult(cl), nil
+			return clusterView(cl), nil
 		})
 	orgTool(r, "goship_list_cluster_sizes", "List the machine sizes a cluster can be resized to, with prices; current=true marks the one it runs on.", read,
 		func(ctx context.Context, c *portal.Client, org string, in ClusterArg) (ClusterSizeList, error) {

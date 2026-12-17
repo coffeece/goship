@@ -116,11 +116,11 @@ Never fall back to another environment.
 **A server the person already has** (a rented VPS, a machine of their own),
 even when they give you its address and root password: call
 `goship_create_cluster` with `name` and `server: true` (CLI `goship cluster
-create <name> --server`). The answer carries `command`, valid for one hour and
-one server, and the `ports` the server's firewall must open (to
-`goship_address`, or to everyone for 80 and 443). Give the person the command
-to run on the server and the ports to open, or run the command yourself only
-over a shell you already have there. Never ask for a private key or a password, and never make
+create <name> --server`). The answer carries `install.command`, valid for one
+server until `install.expires_at` (one hour), and `install.ports`, what the
+server's firewall must open (to `install.goship_address`, or to everyone for
+80 and 443). Give the person the command to run on the server and the ports to
+open, or run the command yourself only over a shell you already have there. Never ask for a private key or a password, and never make
 a key (`ssh-keygen`, `ssh-copy-id`) for this; if they offer the password, say
 it is not needed. `host` with `ssh_key` (`--host`, `--ssh-key`) is for
 automation that already holds a key, never the way for a person's server.
