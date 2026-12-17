@@ -96,6 +96,10 @@ func newClusterCmd(app *App) *cobra.Command {
 					fmt.Fprintf(out, "The command expired. Get a new one: goship cluster command %s\n", c.Name)
 				}
 			}
+			// The sentence names the first failed check; every one is in the details.
+			if failed && !details && c.FailureDetails != "" {
+				fmt.Fprintf(out, "Details: goship cluster info %s --details\n", c.Name)
+			}
 			printInstall(out, c)
 			if failed && details && c.FailureDetails != "" {
 				fmt.Fprintln(out, printableText(c.FailureDetails))
