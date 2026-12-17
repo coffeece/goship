@@ -245,7 +245,7 @@ const (
 	waitingCluster = `{"id":"c-prod","name":"prod-1","type":"vps","status":"pending","stage":"waiting_server","by_command":true,"can_new_command":true,"install":` + serverInstall + `}`
 
 	handOver   = "Give install.command to the person to run on their server, with the ports in install.ports to open at the firewall, or run it yourself only over a shell you already have there. Never ask for a private key or a password."
-	wantIPHint = "If the server's public address is not the one it reaches the internet from, append to the command:  -s -- --ip <address>"
+	wantIPHint = "If the server's public address is not the one it reaches the internet from, give this command instead: " + serverCommand + " -s -- --ip <address>"
 )
 
 // serverAPI is an organization with one cluster, prod-1, that answers what
@@ -520,6 +520,33 @@ func TestGetClusterCarriesTheFailure(t *testing.T) {
 				t.Fatal(text(res))
 			}
 			c.check(t, structured(t, res))
+		})
+	}
+}
+
+// ip_hint is the whole command to give instead, and only for a command piped
+// to sudo sh: another wording would turn the hint into a broken command.
+func TestIPHintOnlyForACommandPipedToSudoSh(t *testing.T) {
+	const other = "curl -fsSL https://goship.sh/install/k7q2 -o /tmp/i && sudo sh /tmp/i"
+	for _, tc := range []struct{ name, read, want string }{
+		{"piped", waitingCluster, wantIPHint},
+		{"another shape", strings.Replace(waitingCluster, serverCommand, other, 1), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			url := serverAPI(t, tc.read, func(*http.Request, string) {})
+			cs := session(t, fakeClients{url: url, token: "tok", org: "acme"}, Options{})
+			res := call(t, cs, "goship_get_cluster", map[string]any{"cluster": "prod-1"})
+			if res.IsError {
+				t.Fatal(text(res))
+			}
+			got := structured(t, res)
+			hint, present := got["ip_hint"]
+			if tc.want == "" && present || tc.want != "" && hint != tc.want {
+				t.Errorf("ip_hint = %v (present %v), want %q", hint, present, tc.want)
+			}
+			if install, _ := got["install"].(map[string]any); install == nil {
+				t.Errorf("no install: %v", got)
+			}
 		})
 	}
 }

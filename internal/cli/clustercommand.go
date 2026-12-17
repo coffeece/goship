@@ -63,10 +63,8 @@ func printInstall(w io.Writer, c *portal.Cluster) {
 	if groups := firewallGroups(in.Ports); len(groups) > 0 {
 		fmt.Fprintf(w, "Open at your provider's firewall: %s.\n", strings.Join(groups, "; "))
 	}
-	// Through a pipe, sh takes the script's own arguments after -s --. Any
-	// other wording of the command would turn the line into a broken one.
-	if piped := strings.TrimRight(command, " "); strings.HasSuffix(piped, "| sudo sh") {
-		fmt.Fprintf(w, "If your server's public address is not the one it reaches the internet from: %s -s -- --ip <address>\n", piped)
+	if line, ok := in.CommandWithIP(); ok {
+		fmt.Fprintf(w, "If your server's public address is not the one it reaches the internet from: %s\n", printable(line))
 	}
 }
 

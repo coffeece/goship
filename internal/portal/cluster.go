@@ -2,6 +2,7 @@ package portal
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -84,6 +85,18 @@ type ClusterInstall struct {
 	ExpiresAt     time.Time     `json:"expires_at"`
 	GoShipAddress string        `json:"goship_address"`
 	Ports         []InstallPort `json:"ports"`
+}
+
+// CommandWithIP is the command extended to give the server's public address,
+// for a server that reaches the internet from another one. Through a pipe, sh
+// takes the script's own arguments after -s --; any other wording of the
+// command would turn the line into a broken one, so there is none.
+func (in ClusterInstall) CommandWithIP() (string, bool) {
+	piped := strings.TrimRight(in.Command, " ")
+	if !strings.HasSuffix(piped, "| sudo sh") {
+		return "", false
+	}
+	return piped + " -s -- --ip <address>", true
 }
 
 // InstallPort is a port the server's firewall must open; From is GoShip's

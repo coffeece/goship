@@ -44,13 +44,15 @@ type ClusterView struct {
 
 const (
 	handOverCommand = "Give install.command to the person to run on their server, with the ports in install.ports to open at the firewall, or run it yourself only over a shell you already have there. Never ask for a private key or a password."
-	ipHint          = "If the server's public address is not the one it reaches the internet from, append to the command:  -s -- --ip <address>"
+	ipHint          = "If the server's public address is not the one it reaches the internet from, give this command instead: "
 )
 
 func clusterView(c *portal.Cluster) ClusterView {
 	v := ClusterView{Cluster: *c, Next: waitingNext(c)}
 	if c.Install != nil {
-		v.IPHint = ipHint
+		if line, ok := c.Install.CommandWithIP(); ok {
+			v.IPHint = ipHint + line
+		}
 	}
 	return v
 }

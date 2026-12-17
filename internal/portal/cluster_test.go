@@ -79,3 +79,19 @@ func TestClusterDecodesItsFailureServerAndInstall(t *testing.T) {
 		t.Errorf("install = %+v, want %+v", cl.Install, wantInstall)
 	}
 }
+
+// Through a pipe, sh takes the script's own arguments after -s --; any other
+// wording of the command has no line with --ip.
+func TestCommandWithIP(t *testing.T) {
+	for _, tc := range []struct{ command, want string }{
+		{"curl -fsSL https://goship.sh/install/abc | sudo sh", "curl -fsSL https://goship.sh/install/abc | sudo sh -s -- --ip <address>"},
+		{"curl -fsSL https://goship.sh/install/abc | sudo sh  ", "curl -fsSL https://goship.sh/install/abc | sudo sh -s -- --ip <address>"},
+		{"curl -fsSL https://goship.sh/install/abc -o /tmp/i && sudo sh /tmp/i", ""},
+		{"", ""},
+	} {
+		got, ok := ClusterInstall{Command: tc.command}.CommandWithIP()
+		if got != tc.want || ok != (tc.want != "") {
+			t.Errorf("%q: got %q, %v; want %q", tc.command, got, ok, tc.want)
+		}
+	}
+}

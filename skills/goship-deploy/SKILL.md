@@ -126,12 +126,12 @@ firewall must open (to `install.goship_address`, or to everyone for 80 and
 443). Give the person the command to run on the server and the ports to open,
 or run the command yourself only over a shell you already have there; never
 open one with a password or a key the person gives you. Never ask for a
-private key or a password, and never make a key (`ssh-keygen`,
-`ssh-copy-id`) for this; if they offer the password, say it is not needed.
-`host` with `ssh_key` (`--host`, `--ssh-key`) is for automation that already
-holds a key, never the way for a person's server. `ip_hint` says what to
-append when the server reaches the internet from another address than its
-public one. An expired or lost command: `goship_new_cluster_command` (CLI
+private key or a password, and never make a key (`ssh-keygen`, `ssh-copy-id`)
+for this; if they offer the password, say it is not needed. `host` with
+`ssh_key` (`--host`, `--ssh-key`) is for automation that already holds a key,
+never the way for a person's server. `ip_hint`, when present, is the command
+to give instead when the server reaches the internet from another address than
+its public one. An expired or lost command: `goship_new_cluster_command` (CLI
 `goship cluster command <cluster>`); the previous one stops working. If the
 script prints `FAIL` lines, it changed nothing on the server: the person fixes
 what each line names and runs the same command again.
