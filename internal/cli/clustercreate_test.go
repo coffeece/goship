@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coffeece/goship/internal/portal"
 	"github.com/spf13/cobra"
 )
 
@@ -840,5 +841,18 @@ func TestFollowCleansTheFailureLines(t *testing.T) {
 	noControl(t, out)
 	if !strings.Contains(out, "Failure: install_failed\nKubernetes did not install. Try again.\n") {
 		t.Errorf("output = %q", out)
+	}
+}
+
+func TestClusterFailureNamesAStageItCanPrint(t *testing.T) {
+	for _, tc := range []struct{ stage, want string }{
+		{"\x1b[2J", "cluster prod-1 failed: it broke"},
+		{"Étape inconnue", "cluster prod-1 failed while étape inconnue: it broke"},
+		{"installing_k3s", "cluster prod-1 failed while installing Kubernetes: it broke"},
+	} {
+		got := clusterFailure(&portal.Cluster{Name: "prod-1", Stage: tc.stage, ErrorMessage: "it broke"})
+		if got.Error() != tc.want {
+			t.Errorf("%q: %q, want %q", tc.stage, got, tc.want)
+		}
 	}
 }

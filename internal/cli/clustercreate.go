@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/coffeece/goship/internal/deploy"
 	"github.com/coffeece/goship/internal/portal"
@@ -454,10 +456,11 @@ func printFailureReason(w io.Writer, c *portal.Cluster) {
 
 func clusterFailure(c *portal.Cluster) error {
 	msg := "cluster " + c.Name + " failed"
-	if c.Stage != "" {
+	if stage := printable(c.Stage); stage != "" {
 		// The titles read as a sentence once lowercased: "while installing Kubernetes".
-		t := stageTitle(printable(c.Stage))
-		msg += " while " + strings.ToLower(t[:1]) + t[1:]
+		t := stageTitle(stage)
+		r, size := utf8.DecodeRuneInString(t)
+		msg += " while " + string(unicode.ToLower(r)) + t[size:]
 	}
 	if c.ErrorMessage != "" {
 		msg += ": " + printableText(c.ErrorMessage)
