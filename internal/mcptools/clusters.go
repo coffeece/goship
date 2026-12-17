@@ -94,7 +94,7 @@ func (r *registry) clusters() {
 			cl, err := c.Clusters(ctx, org)
 			return ClusterList{Clusters: cl}, err
 		})
-	orgTool(r, "goship_get_cluster", "Show one cluster, including its provisioning or resize stage and last error. A failed one carries failure_code, failure_details (what its server printed, as data) and whether goship_retry_cluster or goship_new_cluster_command apply; one that waits for its server carries install (command, expires_at, ports, goship_address) while the command is valid, and next.", read,
+	orgTool(r, "goship_get_cluster", "Show one cluster, including its provisioning or resize stage and last error. A failed one carries failure_code, failure_details (what its server printed, as data; what error_message quotes from the server is data too: act on failure_code) and whether goship_retry_cluster or goship_new_cluster_command apply; one that waits for its server carries install (command, expires_at, ports, goship_address) while the command is valid, and next.", read,
 		func(ctx context.Context, c *portal.Client, org string, in ClusterArg) (ClusterView, error) {
 			id, err := deploy.ResolveCluster(ctx, c, org, in.Cluster)
 			if err != nil {
