@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/coffeece/goship/internal/deploy"
 	"github.com/coffeece/goship/internal/portal"
@@ -22,6 +24,9 @@ import (
 // clusterPollInterval is how often followCluster checks a provisioning
 // cluster; a package var so tests don't wait for the real thing.
 var clusterPollInterval = 3 * time.Second
+
+// clock is the time the cluster commands see; a package var so tests can fix it.
+var clock = time.Now
 
 // stdinIsTTY says whether standard input is a terminal, which is what tells
 // `cluster create` it may prompt for a missing --region or --size instead of
@@ -41,15 +46,17 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 	var cloudRef, region, size, host, sshUser, sshKeyFile, kubeconfig string
 	var port int
 	var environments []string
-	var noWait bool
+	var server, noWait bool
 	var timeout time.Duration
 
 	cmd := &cobra.Command{
 		Use:   "create <name>",
-		Short: "Create a cluster: --cloud provisions a machine on a connected account, --host connects one you have",
-		Long: "Creates a cluster in one of two ways: by provisioning a fresh machine on a\n" +
-			"connected cloud account (--cloud), or by connecting a machine you already\n" +
-			"run over SSH (--host). Exactly one of the two is required.\n\n" +
+		Short: "Create a cluster: --server adds one you have with a command, --cloud provisions a machine on a connected account",
+		Long: "Creates a cluster in one of three ways: --server prints one command to run\n" +
+			"on a server you already have, and the installation follows once it runs;\n" +
+			"--cloud provisions a fresh machine on a connected cloud account; --host\n" +
+			"connects a server over SSH with a key you pass (for automation). Exactly\n" +
+			"one of the three is required.\n\n" +
 			"With --cloud on a terminal, a missing --region or --size is asked for\n" +
 			"interactively from the account's live catalog; piped in or scripted, both\n" +
 			"must be passed.\n\n" +
@@ -134,6 +141,10 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 				req.SSHKey = string(key)
 				where = fmt.Sprintf("your machine (%s:%d, %s)", host, port, sshUser)
 
+			case "server":
+				req.Server = true
+				where = "your server"
+
 			case "kubeconfig":
 				data, err := os.ReadFile(kubeconfig)
 				if err != nil {
@@ -164,6 +175,14 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 				fmt.Fprintf(cmd.OutOrStdout(), "Environment %s could not be pointed at it: %s. Point it from %s/orgs/%s/environments.\n",
 					np.Environment, np.Error, app.Portal().DashboardURL(), org)
 			}
+			if created.Install != nil {
+				fmt.Fprintln(cmd.OutOrStdout())
+				printInstall(cmd.OutOrStdout(), created)
+				if noWait {
+					fmt.Fprintf(cmd.OutOrStdout(), "Follow it: goship cluster info %s\n", created.Name)
+					return nil
+				}
+			}
 			if noWait {
 				return app.Renderer().Message(
 					"Cluster %s requested; not waiting for it to come up (--no-wait). `goship clusters` shows its status.",
@@ -175,6 +194,8 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 			return followCluster(ctx, app.Portal(), followOpts{
 				out: cmd.OutOrStdout(), errw: cmd.ErrOrStderr(), verbose: app.Global.Verbose,
 				org: org, id: created.ID, name: created.Name, timeout: timeout,
+				waiting: clusterWaiting(created),
+				gap:     created.Install != nil,
 			})
 		}),
 	}
@@ -183,10 +204,11 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 	f.StringVar(&cloudRef, "cloud", "", "cloud account id or label to provision the machine on")
 	f.StringVar(&region, "region", "", "region slug (see `goship cloud regions`); prompted on a terminal when omitted")
 	f.StringVar(&size, "size", "", "size slug (see `goship cloud sizes`); prompted on a terminal when omitted")
-	f.StringVar(&host, "host", "", "hostname or IP of a machine you already have")
+	f.BoolVar(&server, "server", false, "add a server you already have: prints one command to run on it")
+	f.StringVar(&host, "host", "", "the server's public IPv4 address")
 	f.IntVar(&port, "port", 22, "SSH port")
 	f.StringVar(&sshUser, "ssh-user", "root", "SSH user")
-	f.StringVar(&sshKeyFile, "ssh-key", "", "path to a private key with access to the host")
+	f.StringVar(&sshKeyFile, "ssh-key", "", "path to a private key with access to the host (automation; --server needs no key)")
 	f.StringVar(&kubeconfig, "kubeconfig", "", "path to the kubeconfig of a Kubernetes cluster you already have")
 	// Connecting a Kubernetes cluster is coming soon; whoever still passes
 	// the flag gets the API's answer.
@@ -226,6 +248,7 @@ var createPaths = []struct {
 }{
 	{"cloud", []string{"region", "size"}},
 	{"host", []string{"port", "ssh-user", "ssh-key"}},
+	{"server", nil},
 	{"kubeconfig", nil},
 }
 
@@ -234,12 +257,13 @@ var createPaths = []struct {
 func createPath(cmd *cobra.Command) (string, error) {
 	var chosen []string
 	for _, p := range createPaths {
-		if cmd.Flags().Lookup(p.flag).Value.String() != "" {
+		v := cmd.Flags().Lookup(p.flag).Value
+		if v.Type() == "bool" && v.String() == "true" || v.Type() != "bool" && v.String() != "" {
 			chosen = append(chosen, p.flag)
 		}
 	}
 	if len(chosen) != 1 {
-		return "", errors.New("pass exactly one of --cloud or --host")
+		return "", errors.New("pass exactly one of --cloud, --host or --server")
 	}
 	for _, p := range createPaths {
 		if p.flag == chosen[0] {
@@ -318,6 +342,10 @@ type followOpts struct {
 	id        string
 	name      string
 	timeout   time.Duration
+	// waiting is what the caller last saw: the cluster waits for its server.
+	waiting bool
+	// gap sets the stages off from a block the caller printed above them.
+	gap bool
 }
 
 // followCluster polls a newly created cluster until it comes up or fails,
@@ -331,14 +359,23 @@ func followCluster(ctx context.Context, client *portal.Client, o followOpts) err
 		defer cancel()
 	}
 
-	p := newProgress(o.out, o.verbose)
+	p := newClusterProgress(o.out, o.verbose)
+	p.gap = o.gap
 	retrier := &pollRetrier{errw: o.errw}
 	last := ""
+	waiting := o.waiting
 	ticker := time.NewTicker(clusterPollInterval)
 	defer ticker.Stop()
 
 	stopped := func() error {
 		p.Finish(portal.ErrStreamCut)
+		if waiting {
+			if errors.Is(context.Cause(ctx), errFollowTimeout) {
+				return fmt.Errorf("still waiting for the server: run the command there, then goship cluster info %s", o.name)
+			}
+			fmt.Fprintf(o.errw, "Stopped following; the cluster still waits for the server: run the command there, then goship cluster info %s\n", o.name)
+			return nil
+		}
 		if errors.Is(context.Cause(ctx), errFollowTimeout) {
 			return fmt.Errorf("stopped following cluster %s after %s (--timeout); it keeps provisioning — run `goship cluster info %s`", o.name, o.timeout, o.name)
 		}
@@ -357,6 +394,8 @@ func followCluster(ctx context.Context, client *portal.Client, o followOpts) err
 			return err
 		default:
 			retrier.ok()
+			c.Stage = printable(c.Stage)
+			waiting = clusterWaiting(c)
 			if c.Stage != last {
 				if last != "" {
 					p.Done(last, "")
@@ -377,9 +416,7 @@ func followCluster(ctx context.Context, client *portal.Client, o followOpts) err
 				p.Finish(errors.New(c.ErrorMessage))
 				// The reason belongs in the follow output itself, not only in
 				// the error cobra prints once the command unwinds.
-				if c.ErrorMessage != "" {
-					fmt.Fprintln(o.out, c.ErrorMessage)
-				}
+				printFailure(o.out, c)
 				return clusterFailure(c)
 			}
 		}
@@ -392,13 +429,55 @@ func followCluster(ctx context.Context, client *portal.Client, o followOpts) err
 	}
 }
 
-func clusterFailure(c *portal.Cluster) error {
-	msg := "cluster " + c.Name + " failed"
-	if c.Stage != "" {
-		msg += " while " + stageTitle(c.Stage)
+// newClusterProgress is a progress view whose live rows fit every stage
+// title of a cluster, so their durations line up.
+func newClusterProgress(out io.Writer, verbose bool) *progress {
+	p := newProgress(out, verbose)
+	for _, stage := range clusterStages {
+		p.titleWidth = max(p.titleWidth, utf8.RuneCountInString(stageTitle(stage)))
+	}
+	return p
+}
+
+// clusterWaiting says the cluster waits for its server to run the command.
+// Any other status but active and error is an installation still under way.
+func clusterWaiting(c *portal.Cluster) bool {
+	return c.Status == "pending" && c.Stage == "waiting_server"
+}
+
+// printFailure says what went wrong with a failed cluster and the ways out
+// the API says this caller may take.
+func printFailure(w io.Writer, c *portal.Cluster) {
+	printFailureReason(w, c)
+	if c.CanRetry {
+		fmt.Fprintf(w, "Try again: goship cluster retry %s\n", c.Name)
+	}
+	if c.CanNewCommand {
+		fmt.Fprintf(w, "New command: goship cluster command %s\n", c.Name)
+	}
+}
+
+// printFailureReason is the failure's code and sentence. Both can carry what
+// a server reported, so they are cleaned before they reach the terminal.
+func printFailureReason(w io.Writer, c *portal.Cluster) {
+	if c.FailureCode != "" {
+		fmt.Fprintf(w, "Failure: %s\n", printable(c.FailureCode))
 	}
 	if c.ErrorMessage != "" {
-		msg += ": " + c.ErrorMessage
+		fmt.Fprintln(w, printableText(c.ErrorMessage))
+	}
+}
+
+func clusterFailure(c *portal.Cluster) error {
+	msg := "cluster " + c.Name + " failed"
+	if stage := printable(c.Stage); stage != "" {
+		// The titles read as a sentence once lowercased: "while installing Kubernetes".
+		t := stageTitle(stage)
+		r, size := utf8.DecodeRuneInString(t)
+		msg += " while " + string(unicode.ToLower(r)) + t[size:]
+	}
+	if c.ErrorMessage != "" {
+		msg += ": " + printableText(c.ErrorMessage)
 	}
 	return errors.New(msg)
 }

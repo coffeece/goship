@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coffeece/goship/internal/portal"
 	"golang.org/x/term"
@@ -25,13 +26,24 @@ var stepTitles = map[string]string{
 	"release":   "Release",
 	"route":     "Route",
 
-	// A cluster's provisioning stages, reported by `goship cluster create`'s follow.
-	"creating_machine": "Create machine",
-	"waiting_ssh":      "Wait for SSH",
-	"installing_k3s":   "Install k3s",
-	"registering":      "Register",
-	"measuring":        "Measure capacity",
+	// A cluster's installation stages, in the dashboard's words.
+	"creating_machine": "Creating the machine",
+	"waiting_ssh":      "Waiting for SSH",
+	"waiting_server":   "Waiting for your server",
+	"checking_server":  "Checking the server",
+	"installing_k3s":   "Installing Kubernetes",
+	"installing_build": "Installing the build service",
+	"testing_ports":    "Testing the connection",
+	"registering":      "Registering with GoShip",
+	"measuring":        "Measuring capacity",
 }
+
+// clusterStages are the stages a cluster's installation can show.
+var clusterStages = []string{"creating_machine", "waiting_ssh", "waiting_server", "checking_server",
+	"installing_k3s", "installing_build", "testing_ports", "registering", "measuring"}
+
+// minTitleWidth is the columns a step's title takes in a live row.
+const minTitleWidth = 12
 
 const (
 	// maxStepLines is how much of a step's output is kept to print should it
@@ -86,7 +98,13 @@ type progress struct {
 	color bool
 	width int
 	tick  time.Duration // spinner interval; 0 means no spinner
-	now   func() time.Time
+	// titleWidth is the columns a live row gives a title, for steps whose
+	// titles are known to be longer than minTitleWidth.
+	titleWidth int
+	// gap sets the view off from what was printed above it by a blank line,
+	// which the live view leaves anyway.
+	gap bool
+	now func() time.Time
 
 	mu          sync.Mutex
 	header      string
@@ -374,7 +392,7 @@ func (p *progress) printHeader() {
 			fmt.Fprintln(p.out, n)
 		}
 	}
-	if p.mode == modeLive {
+	if p.mode == modeLive || p.gap {
 		fmt.Fprintln(p.out)
 	}
 }
@@ -496,7 +514,11 @@ func (p *progress) liveRow(s *step) string {
 	if s.state == stepRunning {
 		end = p.now()
 	}
-	row := fmt.Sprintf("  %s %-12s %-28s %6s", mark, s.title(), truncate(s.detail, 28), fmtDuration(end.Sub(s.start)))
+	width := max(minTitleWidth, p.titleWidth)
+	for _, st := range p.steps {
+		width = max(width, utf8.RuneCountInString(st.title()))
+	}
+	row := fmt.Sprintf("  %s %-*s %-28s %6s", mark, width, s.title(), truncate(s.detail, 28), fmtDuration(end.Sub(s.start)))
 	return strings.TrimRight(row, " ")
 }
 
@@ -543,8 +565,9 @@ func tail(lines []string, n int) []string {
 var escapeSeq = regexp.MustCompile(`\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|.)`)
 
 // printable is a line of output as one row of the live area can hold it: no
-// escapes of its own, no control characters, tabs as spaces. Of a line that
-// redraws itself with \r, what the terminal would end up showing is kept.
+// escapes of its own, no control characters (bidirectional ones included),
+// tabs as spaces. Of a line that redraws itself with \r, what the terminal
+// would end up showing is kept.
 func printable(s string) string {
 	if i := strings.LastIndexByte(s, '\r'); i >= 0 {
 		s = s[i+1:]
@@ -558,13 +581,29 @@ func printable(s string) string {
 			n := 8 - col%8
 			b.WriteString(strings.Repeat(" ", n))
 			col += n
-		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0):
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0), bidiControl(r):
 		default:
 			b.WriteRune(r)
 			col++
 		}
 	}
 	return b.String()
+}
+
+// bidiControl says r reorders the text around it on screen, which could make
+// a line read as something it is not.
+func bidiControl(r rune) bool {
+	return r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 || r == 0x200e || r == 0x200f || r == 0x061c
+}
+
+// printableText is printable for a text of several lines, a server's output
+// for one: each line cleaned, the line breaks kept.
+func printableText(s string) string {
+	lines := strings.Split(strings.TrimRight(s, "\r\n"), "\n")
+	for i, l := range lines {
+		lines[i] = printable(strings.TrimSuffix(l, "\r"))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func truncate(s string, n int) string {

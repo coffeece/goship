@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 const twoClusters = `[{"id":"c-goship","name":"goship","type":"kubernetes","status":"active","shared":true,"namespaced":true},
@@ -280,5 +281,365 @@ func TestClusterSizesMarksCurrent(t *testing.T) {
 		if strings.Contains(l, "e2-small") && !strings.Contains(l, "current") {
 			t.Errorf("current size is not marked: %q", l)
 		}
+	}
+}
+
+// infoAPI answers `cluster info prod-1` with the cluster read given.
+func infoAPI(t *testing.T, cluster string) {
+	t.Helper()
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/orgs/acme/clusters":
+			w.Write([]byte(oneCluster)) //nolint:errcheck
+		case "/api/v1/orgs/acme/clusters/c1":
+			w.Write([]byte(cluster)) //nolint:errcheck
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+}
+
+const failedCluster = `{"id":"c1","name":"prod-1","type":"vps","status":"error","host":"203.0.113.10","port":22,"stage":"installing_k3s",` +
+	`"failure_code":"install_failed","error_message":"Kubernetes did not install. Try again.","failure_details":"k3s: exit 1\nsee the journal",` +
+	`"by_command":true,"can_retry":true,"can_new_command":true,` +
+	`"server":{"vcpu":4,"memory_mib":8000,"disk_gib":160,"disk_free_gib":120,"system":"Ubuntu 24.04","arch":"amd64"}}`
+
+func TestInfoShowsTheFailureItsWayOutAndDetails(t *testing.T) {
+	infoAPI(t, failedCluster)
+	const lines = "Failure: install_failed\nKubernetes did not install. Try again.\n" +
+		"Try again: goship cluster retry prod-1\nNew command: goship cluster command prod-1\n"
+
+	out, err := run(t, "", "cluster", "info", "prod-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{lines, "Server: 203.0.113.10:22, 4 vCPU, 7.8 GB of memory, 160 GB of disk, Ubuntu 24.04\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "k3s: exit 1") {
+		t.Errorf("details only with --details:\n%s", out)
+	}
+
+	out, err = run(t, "", "cluster", "info", "prod-1", "--details")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, lines) || !strings.Contains(out, "k3s: exit 1\nsee the journal\n") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+// The way out is offered only when the API says this caller may take it.
+func TestInfoOffersOnlyWhatTheCallerMayDo(t *testing.T) {
+	infoAPI(t, strings.NewReplacer(`"can_retry":true,"can_new_command":true,`, ``, `"host":"203.0.113.10","port":22,`, ``).Replace(failedCluster))
+
+	out, err := run(t, "", "cluster", "info", "prod-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Failure: install_failed\nKubernetes did not install. Try again.\n") {
+		t.Errorf("output = %q", out)
+	}
+	if strings.Contains(out, "Try again:") || strings.Contains(out, "New command:") {
+		t.Errorf("offers what the caller may not do:\n%s", out)
+	}
+	if !strings.Contains(out, "Server: 4 vCPU, 7.8 GB of memory, 160 GB of disk, Ubuntu 24.04\n") {
+		t.Errorf("server line without a host = %q", out)
+	}
+}
+
+func TestShowIsInfo(t *testing.T) {
+	infoAPI(t, failedCluster)
+
+	info, err := run(t, "", "cluster", "info", "prod-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	show, err := run(t, "", "cluster", "show", "prod-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if show != info {
+		t.Errorf("show = %q\ninfo = %q", show, info)
+	}
+}
+
+func TestInfoShowsAWaitingClustersCommand(t *testing.T) {
+	fixClock(t, time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC))
+
+	t.Run("waiting", func(t *testing.T) {
+		infoAPI(t, waitingCluster)
+		out, err := run(t, "", "cluster", "info", "prod-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(out, serverBlock) || strings.Contains(out, "Failure:") {
+			t.Errorf("output = %q", out)
+		}
+	})
+
+	t.Run("its checks failed", func(t *testing.T) {
+		infoAPI(t, strings.Replace(waitingCluster, `"by_command":true,`,
+			`"by_command":true,"failure_code":"not_enough_memory","error_message":"The server has 1 GB of memory; it needs 2 GB.","failure_details":"memory: 1024 MiB",`, 1))
+		const fix = "Failure: not_enough_memory\nThe server has 1 GB of memory; it needs 2 GB.\nFix what is listed and run the command again.\n"
+		want := fix + serverBlock
+
+		out, err := run(t, "", "cluster", "info", "prod-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pointed := fix + "Details: goship cluster info prod-1 --details\n" + serverBlock; !strings.Contains(out, pointed) || strings.Contains(out, "memory: 1024 MiB") {
+			t.Errorf("output = %q, want %q", out, pointed)
+		}
+		out, err = run(t, "", "cluster", "info", "prod-1", "--details")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, want) || !strings.Contains(out, "memory: 1024 MiB\n") {
+			t.Errorf("output = %q", out)
+		}
+	})
+
+	t.Run("its command expired", func(t *testing.T) {
+		infoAPI(t, `{"id":"c1","name":"prod-1","status":"pending","stage":"waiting_server","by_command":true,"can_new_command":true}`)
+		out, err := run(t, "", "cluster", "info", "prod-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "The command expired. Get a new one: goship cluster command prod-1\n") {
+			t.Errorf("output = %q", out)
+		}
+	})
+
+	t.Run("the caller may not manage it", func(t *testing.T) {
+		infoAPI(t, `{"id":"c1","name":"prod-1","status":"pending","stage":"waiting_server","by_command":true}`)
+		out, err := run(t, "", "cluster", "info", "prod-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, "command") || strings.Contains(out, "Run this") {
+			t.Errorf("output = %q", out)
+		}
+	})
+}
+
+// hostileCluster is a failed cluster whose server tried to drive the
+// terminal of whoever reads what it reported.
+const hostileCluster = `{"id":"c1","name":"prod-1","type":"vps","status":"error","host":"203.0.113.10\u001b[1A","port":22,"stage":"installing_k3s",` +
+	`"failure_code":"install_failed\u001b[2K","error_message":"Kubernetes did not install.\u001b]0;owned\u0007 Try again.",` +
+	`"failure_details":"\u001b[2J\u001b]0;owned\u0007line one\nline two","can_retry":true,` +
+	`"server":{"vcpu":4,"memory_mib":8192,"disk_gib":160,"disk_free_gib":120,"system":"Ubuntu\u001b[31m 24.04","arch":"amd64\u009b"}}`
+
+// noControl fails the test if out holds an ESC, a BEL or a C1 CSI.
+func noControl(t *testing.T, out string) {
+	t.Helper()
+	if strings.ContainsAny(out, "\x1b\x07\u009b") {
+		t.Errorf("control characters reached the terminal: %q", out)
+	}
+}
+
+func TestInfoCleansWhatTheServerReported(t *testing.T) {
+	infoAPI(t, hostileCluster)
+
+	out, err := run(t, "", "cluster", "info", "prod-1", "--details")
+	if err != nil {
+		t.Fatal(err)
+	}
+	noControl(t, out)
+	for _, want := range []string{"\nline one\nline two\n", "Ubuntu 24.04", "Failure: install_failed\n", "Kubernetes did not install. Try again.\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%q", want, out)
+		}
+	}
+}
+
+// -o json is left as the API sent it: the encoder escapes control characters.
+func TestInfoAsJSONKeepsWhatTheServerReported(t *testing.T) {
+	infoAPI(t, hostileCluster)
+
+	out, err := run(t, "", "cluster", "info", "prod-1", "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		FailureDetails string `json:"failure_details"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.FailureDetails != "\x1b[2J\x1b]0;owned\x07line one\nline two" {
+		t.Errorf("failure_details = %q", got.FailureDetails)
+	}
+}
+
+func TestInfoDropsBidiControlsFromTheDetails(t *testing.T) {
+	infoAPI(t, strings.Replace(failedCluster, `"failure_details":"k3s: exit 1\nsee the journal"`, `"failure_details":"abc\u202edef"`, 1))
+
+	out, err := run(t, "", "cluster", "info", "prod-1", "--details")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "\nabcdef\n") || strings.ContainsRune(out, '\u202e') {
+		t.Errorf("output = %q", out)
+	}
+}
+
+// A server that failed its checks leaves the cluster waiting; what to do next
+// depends on whether a command is on show and whether the caller may get one.
+func TestInfoWaitingClusterWhoseChecksFailed(t *testing.T) {
+	fixClock(t, time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC))
+	const failed = `"failure_code":"not_enough_memory","error_message":"The server has 1 GB of memory; it needs 2 GB.",`
+	const reason = "Failure: not_enough_memory\nThe server has 1 GB of memory; it needs 2 GB.\n"
+	for _, tc := range []struct {
+		name, cluster, want string
+		not                 []string
+	}{
+		{"a command on show", strings.Replace(waitingCluster, `"by_command":true,`, `"by_command":true,`+failed, 1),
+			reason + "Fix what is listed and run the command again.\n" + serverBlock, nil},
+		{"no command, may get one", `{"id":"c1","name":"prod-1","status":"pending","stage":"waiting_server",` + failed + `"can_new_command":true}`,
+			reason + "Fix what is listed, then get a new command and run it: goship cluster command prod-1\n",
+			[]string{"The command expired", "run the command again"}},
+		{"no command, may not get one", `{"id":"c1","name":"prod-1","status":"pending","stage":"waiting_server",` + failed[:len(failed)-1] + `}`,
+			reason, []string{"Fix what", "command"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			infoAPI(t, tc.cluster)
+			out, err := run(t, "", "cluster", "info", "prod-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasSuffix(out, tc.want) {
+				t.Errorf("output = %q, want it to end with %q", out, tc.want)
+			}
+			for _, not := range tc.not {
+				if strings.Contains(out, not) {
+					t.Errorf("output = %q, has %q", out, not)
+				}
+			}
+		})
+	}
+}
+
+// Someone following an installation with info sees where it got to, in the
+// words the follow uses.
+func TestInfoShowsTheStageOfAnInstallation(t *testing.T) {
+	fixClock(t, time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC))
+	for _, tc := range []struct{ name, cluster, want string }{
+		{"checking", `{"id":"c1","name":"prod-1","status":"pending","stage":"checking_server"}`, "Stage: Checking the server\n"},
+		{"installing", `{"id":"c1","name":"prod-1","status":"provisioning","stage":"installing_k3s",` +
+			`"server":{"vcpu":4,"memory_mib":8192,"disk_gib":160,"system":"Ubuntu 24.04"}}`,
+			"Server: 4 vCPU, 8.0 GB of memory, 160 GB of disk, Ubuntu 24.04\nStage: Installing Kubernetes\n"},
+		{"a cloud machine", `{"id":"c1","name":"prod-1","status":"creating","stage":"creating_machine"}`, "Stage: Creating the machine\n"},
+		{"an unknown stage, cleaned", `{"id":"c1","name":"prod-1","status":"provisioning","stage":"tuning\u001b[2K"}`, "Stage: tuning\n"},
+		{"waiting", waitingCluster, "Stage: Waiting for your server\n" + serverBlock},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			infoAPI(t, tc.cluster)
+			out, err := run(t, "", "cluster", "info", "prod-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			noControl(t, out)
+			if !strings.Contains(out, tc.want) {
+				t.Errorf("output = %q, want %q", out, tc.want)
+			}
+		})
+	}
+
+	for _, tc := range []struct{ name, cluster string }{
+		{"active", `{"id":"c1","name":"prod-1","status":"active","stage":"measuring"}`},
+		{"failed", failedCluster},
+		{"resizing", `{"id":"c1","name":"prod-1","status":"resizing","stage":"stopping"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			infoAPI(t, tc.cluster)
+			out, err := run(t, "", "cluster", "info", "prod-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(out, "\nStage:") {
+				t.Errorf("output = %q", out)
+			}
+		})
+	}
+
+	infoAPI(t, `{"id":"c1","name":"prod-1","status":"provisioning","stage":"installing_k3s"}`)
+	out, err := run(t, "", "cluster", "info", "prod-1", "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "Stage:") || !strings.Contains(out, `"stage": "installing_k3s"`) {
+		t.Errorf("json = %q", out)
+	}
+}
+
+// After `cluster command` on a failed or an active cluster, the API answers
+// the command while the status stays: info shows it, and offers no new one
+// that would replace it.
+func TestInfoShowsACommandWhateverTheStatus(t *testing.T) {
+	fixClock(t, time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC))
+	for _, tc := range []struct{ name, cluster string }{
+		{"failed", strings.Replace(failedCluster, `"by_command":true,`, `"by_command":true,"install":`+serverInstall+`,`, 1)},
+		{"active", `{"id":"c1","name":"prod-1","type":"vps","status":"active","host":"203.0.113.10","can_new_command":true,"install":` + serverInstall + `}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			infoAPI(t, tc.cluster)
+			out, err := run(t, "", "cluster", "info", "prod-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out, serverBlock) {
+				t.Errorf("output = %q, want the command block", out)
+			}
+			if strings.Contains(out, "goship cluster command") {
+				t.Errorf("offers a new command while one is on show:\n%s", out)
+			}
+		})
+	}
+}
+
+// The sentence names the first failed check; the others are in the details,
+// which info points at.
+func TestInfoPointsAtTheDetails(t *testing.T) {
+	fixClock(t, time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC))
+	const failed = `"failure_code":"not_enough_memory","error_message":"The server has 1 GB of memory; it needs 2 GB.","failure_details":"FAIL memory\nFAIL disk",`
+	const reason = "Failure: not_enough_memory\nThe server has 1 GB of memory; it needs 2 GB.\n"
+	const pointer = "Details: goship cluster info prod-1 --details\n"
+	for _, tc := range []struct{ name, cluster, want string }{
+		{"failed", failedCluster, "Kubernetes did not install. Try again.\n" +
+			"Try again: goship cluster retry prod-1\nNew command: goship cluster command prod-1\n" + pointer},
+		{"waiting with a command", strings.Replace(waitingCluster, `"by_command":true,`, `"by_command":true,`+failed, 1),
+			reason + "Fix what is listed and run the command again.\n" + pointer + serverBlock},
+		{"waiting without a command", `{"id":"c1","name":"prod-1","status":"pending","stage":"waiting_server",` + failed + `"can_new_command":true}`,
+			reason + "Fix what is listed, then get a new command and run it: goship cluster command prod-1\n" + pointer},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			infoAPI(t, tc.cluster)
+			out, err := run(t, "", "cluster", "info", "prod-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasSuffix(out, tc.want) {
+				t.Errorf("output = %q, want it to end with %q", out, tc.want)
+			}
+			out, err = run(t, "", "cluster", "info", "prod-1", "--details")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(out, "Details:") {
+				t.Errorf("--details points at itself:\n%s", out)
+			}
+		})
+	}
+
+	infoAPI(t, `{"id":"c1","name":"prod-1","status":"error","failure_code":"install_failed","error_message":"Kubernetes did not install."}`)
+	out, err := run(t, "", "cluster", "info", "prod-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "Details:") {
+		t.Errorf("points at details there are none of:\n%s", out)
 	}
 }

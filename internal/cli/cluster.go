@@ -31,10 +31,12 @@ func newClusterCmd(app *App) *cobra.Command {
 		Short: "Manage the clusters your environments run on (your own machines or Kubernetes)",
 	}
 
+	var details bool
 	info := &cobra.Command{
-		Use:   "info <cluster>",
-		Short: "Show a cluster",
-		Args:  cobra.ExactArgs(1),
+		Use:     "info <cluster>",
+		Aliases: []string{"show"},
+		Short:   "Show a cluster, and why it failed or the command its server waits for",
+		Args:    cobra.ExactArgs(1),
 		RunE: orgRunE(app, func(cmd *cobra.Command, org string, args []string) error {
 			id, err := deploy.ResolveCluster(cmd.Context(), app.Portal(), org, args[0])
 			if err != nil {
@@ -44,21 +46,68 @@ func newClusterCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := app.Renderer().Render(c); err != nil {
+			if app.Global.Output == render.JSON {
+				return app.Renderer().Render(c)
+			}
+			row := *c
+			row.Host = printable(row.Host)
+			if err := app.Renderer().Render(&row); err != nil {
 				return err
 			}
-			if app.Global.Output == render.JSON {
-				return nil
+			out := cmd.OutOrStdout()
+			if c.Server != nil {
+				fmt.Fprintln(out, serverLine(c))
+			}
+			if stage := printable(c.Stage); stage != "" && c.Status != "active" && c.Status != "error" && c.Status != "resizing" {
+				fmt.Fprintf(out, "Stage: %s\n", stageTitle(stage))
 			}
 			if c.Status == "resizing" && c.Stage != "" {
-				fmt.Fprintf(cmd.OutOrStdout(), "Resize stage: %s\n", c.Stage)
+				fmt.Fprintf(out, "Resize stage: %s\n", c.Stage)
 			}
 			if c.ResizeMessage != "" {
-				fmt.Fprintln(cmd.OutOrStdout(), c.ResizeMessage)
+				fmt.Fprintln(out, c.ResizeMessage)
+			}
+			failed := c.Status == "error" || clusterWaiting(c)
+			switch {
+			case c.Status == "error":
+				printFailureReason(out, c)
+				if c.CanRetry {
+					fmt.Fprintf(out, "Try again: goship cluster retry %s\n", c.Name)
+				}
+				// A command on show is not offered again: a new one would
+				// replace it.
+				if c.CanNewCommand && c.Install == nil {
+					fmt.Fprintf(out, "New command: goship cluster command %s\n", c.Name)
+				}
+			case clusterWaiting(c):
+				// The server ran the command and failed its checks; the
+				// cluster still waits, for the command once fixed.
+				checksFailed := c.FailureCode != ""
+				if checksFailed {
+					printFailureReason(out, c)
+				}
+				switch {
+				case c.Install != nil && checksFailed:
+					fmt.Fprintln(out, "Fix what is listed and run the command again.")
+				case c.Install != nil:
+				case c.CanNewCommand && checksFailed:
+					fmt.Fprintf(out, "Fix what is listed, then get a new command and run it: goship cluster command %s\n", c.Name)
+				case c.CanNewCommand:
+					fmt.Fprintf(out, "The command expired. Get a new one: goship cluster command %s\n", c.Name)
+				}
+			}
+			// The sentence names the first failed check; every one is in the details.
+			if failed && !details && c.FailureDetails != "" {
+				fmt.Fprintf(out, "Details: goship cluster info %s --details\n", c.Name)
+			}
+			printInstall(out, c)
+			if failed && details && c.FailureDetails != "" {
+				fmt.Fprintln(out, printableText(c.FailureDetails))
 			}
 			return nil
 		}),
 	}
+	info.Flags().BoolVar(&details, "details", false, "also print what the server printed when it failed")
 
 	sizes := &cobra.Command{
 		Use:   "sizes <cluster>",
@@ -141,8 +190,23 @@ func newClusterCmd(app *App) *cobra.Command {
 		return app.Renderer().Message("Cluster %s disconnected.", args[0])
 	})
 
-	cmd.AddCommand(newClusterCreateCmd(app), info, sizes, resize, remove)
+	cmd.AddCommand(newClusterCreateCmd(app), info, newClusterRetryCmd(app), newClusterCommandCmd(app), sizes, resize, remove)
 	return cmd
+}
+
+// serverLine is what the server reported about itself, on one line, cleaned
+// of anything that would drive the terminal.
+func serverLine(c *portal.Cluster) string {
+	s := c.Server
+	host := printable(c.Host)
+	line := "Server: "
+	switch {
+	case host != "" && c.Port != 0:
+		line += fmt.Sprintf("%s:%d, ", host, c.Port)
+	case host != "":
+		line += host + ", "
+	}
+	return line + fmt.Sprintf("%d vCPU, %.1f GB of memory, %d GB of disk, %s", s.VCPU, float64(s.MemoryMiB)/1024, s.DiskGiB, printable(s.System))
 }
 
 // ExitCode ends the process with that status. The command already said why

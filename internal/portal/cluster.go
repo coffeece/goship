@@ -1,6 +1,10 @@
 package portal
 
-import "context"
+import (
+	"context"
+	"strings"
+	"time"
+)
 
 // ClusterRef names the cluster something runs on. Shared is true for GoShip's
 // own cluster, which every organization may use.
@@ -47,6 +51,60 @@ type Cluster struct {
 	// point at it and could not.
 	Environments           []string                `json:"environments,omitempty"`
 	EnvironmentsNotPointed []EnvironmentNotPointed `json:"environments_not_pointed,omitempty"`
+
+	// FailureCode names what went wrong, with FailureDetails what the server
+	// printed. A cluster still waiting for its server can carry them too: the
+	// server failed its checks and the same command can be run again.
+	FailureCode    string `json:"failure_code,omitempty"`
+	FailureDetails string `json:"failure_details,omitempty"`
+	// ByCommand marks a cluster added by running a command on the server.
+	ByCommand bool `json:"by_command,omitempty"`
+	// CanRetry and CanNewCommand say the API would accept that action from
+	// this caller now.
+	CanRetry      bool `json:"can_retry,omitempty"`
+	CanNewCommand bool `json:"can_new_command,omitempty"`
+	// Server is what the server reported about itself.
+	Server *ClusterServer `json:"server,omitempty"`
+	// Install is the command to run on the server, there only while it is
+	// valid and the caller may manage clusters.
+	Install *ClusterInstall `json:"install,omitempty"`
+}
+
+type ClusterServer struct {
+	VCPU        int    `json:"vcpu"`
+	MemoryMiB   int    `json:"memory_mib"`
+	DiskGiB     int    `json:"disk_gib"`
+	DiskFreeGiB int    `json:"disk_free_gib"`
+	System      string `json:"system"`
+	Arch        string `json:"arch"`
+}
+
+type ClusterInstall struct {
+	Command       string        `json:"command"`
+	URL           string        `json:"url"`
+	ExpiresAt     time.Time     `json:"expires_at"`
+	GoShipAddress string        `json:"goship_address"`
+	Ports         []InstallPort `json:"ports"`
+}
+
+// CommandWithIP is the command extended to give the server's public address,
+// for a server that reaches the internet from another one. Through a pipe, sh
+// takes the script's own arguments after -s --; any other wording of the
+// command would turn the line into a broken one, so there is none.
+func (in ClusterInstall) CommandWithIP() (string, bool) {
+	piped := strings.TrimRight(in.Command, " ")
+	if !strings.HasSuffix(piped, "| sudo sh") {
+		return "", false
+	}
+	return piped + " -s -- --ip <address>", true
+}
+
+// InstallPort is a port the server's firewall must open; From is GoShip's
+// address, or "anywhere".
+type InstallPort struct {
+	Port    int    `json:"port"`
+	From    string `json:"from"`
+	Purpose string `json:"purpose"`
 }
 
 // EnvironmentNotPointed is an environment a new cluster could not take, and why.
@@ -72,6 +130,9 @@ type CreateClusterRequest struct {
 	// cluster once it is active. Left out, the API points every environment
 	// with no working cluster.
 	Environments []string `json:"environments,omitempty"`
+	// Server asks for a command to run on a server you already have, instead
+	// of an address and a key.
+	Server bool `json:"server,omitempty"`
 }
 
 func (c *Client) Clusters(ctx context.Context, org string) ([]Cluster, error) {
@@ -87,6 +148,19 @@ func (c *Client) Cluster(ctx context.Context, org, id string) (*Cluster, error) 
 func (c *Client) CreateCluster(ctx context.Context, org string, req CreateClusterRequest) (*Cluster, error) {
 	var cl Cluster
 	return &cl, c.post(ctx, clustersPath(org, ""), req, &cl)
+}
+
+// RetryCluster continues a failed installation from the stage that failed.
+func (c *Client) RetryCluster(ctx context.Context, org, id string) (*Cluster, error) {
+	var cl Cluster
+	return &cl, c.post(ctx, clustersPath(org, "/"+esc(id)+"/retry"), nil, &cl)
+}
+
+// NewClusterCommand issues a new command to run on the cluster's server; the
+// previous one stops working.
+func (c *Client) NewClusterCommand(ctx context.Context, org, id string) (*Cluster, error) {
+	var cl Cluster
+	return &cl, c.post(ctx, clustersPath(org, "/"+esc(id)+"/command"), nil, &cl)
 }
 
 func (c *Client) DeleteCluster(ctx context.Context, org, id string, destroyServer bool) error {

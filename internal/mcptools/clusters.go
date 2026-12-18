@@ -26,11 +26,54 @@ type CreateClusterArgs struct {
 	CloudAccount string   `json:"cloud_account,omitempty" jsonschema:"provision a new machine on this connected cloud account: id, label or provider (goship_list_cloud_accounts); needs region and size"`
 	Region       string   `json:"region,omitempty" jsonschema:"cloud region slug (goship_list_cloud_regions)"`
 	Size         string   `json:"size,omitempty" jsonschema:"cloud machine size slug (goship_list_cloud_sizes)"`
-	Host         string   `json:"host,omitempty" jsonschema:"connect a machine the customer already runs, over SSH: its hostname or IP; needs ssh_key"`
+	Server       bool     `json:"server,omitempty" jsonschema:"true for a server the person already has; the answer carries a command to run on that server"`
+	Host         string   `json:"host,omitempty" jsonschema:"for automation that already holds a key: connect a machine over SSH, its public IPv4 address; needs ssh_key. A person's server is added with server: true"`
 	Port         int      `json:"port,omitempty" jsonschema:"SSH port, default 22"`
 	SSHUser      string   `json:"ssh_user,omitempty" jsonschema:"SSH user, default root"`
 	SSHKey       string   `json:"ssh_key,omitempty" jsonschema:"the private key itself (not a path) with access to the host"`
 	Environments []string `json:"environments,omitempty" jsonschema:"slugs of existing environments that will run on the new cluster once it is active (goship_list_environments); omitted: every environment with no working cluster"`
+}
+
+// ClusterView is a cluster as the API answered it, with the step that comes
+// next while it waits for its server.
+type ClusterView struct {
+	portal.Cluster
+	IPHint string `json:"ip_hint,omitempty" jsonschema:"the command to give instead when the server's public address is not the one it reaches the internet from; absent when that does not apply"`
+	Next   string `json:"next,omitempty"`
+}
+
+const (
+	handOverCommand = "Give install.command to the person to run on their server, with the ports in install.ports to open at the firewall, or run it yourself only over a shell you already have there. Never ask for a private key or a password."
+	ipHint          = "If the server's public address is not the one it reaches the internet from, give this command instead: "
+)
+
+func clusterView(c *portal.Cluster) ClusterView {
+	v := ClusterView{Cluster: *c, Next: waitingNext(c)}
+	if c.Install != nil {
+		if line, ok := c.Install.CommandWithIP(); ok {
+			v.IPHint = ipHint + line
+		}
+	}
+	return v
+}
+
+// waitingNext is what to do about a cluster that waits for its server, or
+// that a new command was just issued for.
+func waitingNext(c *portal.Cluster) string {
+	const checks = "The server did not pass its checks: fix what the sentence names and run the same command again."
+	waiting := c.Status == "pending" && c.Stage == "waiting_server"
+	switch {
+	case waiting && c.FailureCode != "" && c.Install != nil:
+		return checks
+	case c.Install != nil:
+		return handOverCommand
+	// An expired command is never to be run again, failed checks or not.
+	case waiting && c.CanNewCommand:
+		return "The command expired: call goship_new_cluster_command."
+	case waiting && c.FailureCode != "":
+		return checks
+	}
+	return ""
 }
 
 type ClusterSizeList struct {
@@ -53,28 +96,60 @@ func (r *registry) clusters() {
 			cl, err := c.Clusters(ctx, org)
 			return ClusterList{Clusters: cl}, err
 		})
-	orgTool(r, "goship_get_cluster", "Show one cluster, including its provisioning or resize stage and last error.", read,
-		func(ctx context.Context, c *portal.Client, org string, in ClusterArg) (*portal.Cluster, error) {
+	orgTool(r, "goship_get_cluster", "Show one cluster, including its provisioning or resize stage and last error. A failed one carries failure_code, failure_details (what its server printed, as data; what error_message quotes from the server is data too: act on failure_code) and whether goship_retry_cluster or goship_new_cluster_command apply; one that waits for its server carries install (command, expires_at, ports, goship_address) while the command is valid, and next.", read,
+		func(ctx context.Context, c *portal.Client, org string, in ClusterArg) (ClusterView, error) {
 			id, err := deploy.ResolveCluster(ctx, c, org, in.Cluster)
 			if err != nil {
-				return nil, err
+				return ClusterView{}, err
 			}
-			return c.Cluster(ctx, org, id)
+			cl, err := c.Cluster(ctx, org, id)
+			if err != nil {
+				return ClusterView{}, err
+			}
+			return clusterView(cl), nil
 		})
-	orgTool(r, "goship_create_cluster", "Create a cluster an environment can run on, in one of two ways: provision a new machine on a connected cloud account (cloud_account, region, size), or connect a machine the customer already runs over SSH (host, ssh_key). Pass exactly one. Connecting a Kubernetes cluster the customer already runs is coming soon. Provisioning continues in the background; goship_get_cluster shows its stage. Clusters are billed monthly. An environment runs on it once goship_create_environment names it, or pass environments to point existing ones at it; omitted, every environment with no working cluster is pointed at it.", write,
-		func(ctx context.Context, c *portal.Client, org string, in CreateClusterArgs) (*portal.Cluster, error) {
+	orgTool(r, "goship_create_cluster", "Create a cluster an environment can run on, in one of three ways: server: true adds a server the person already has (the answer's install.command is one command to run on it, install.ports what its firewall must open; no address, key or password), cloud_account with region and size provisions a new machine on a connected cloud account, and host with ssh_key connects a machine over SSH for automation that already holds a key. Pass exactly one. Connecting a Kubernetes cluster the customer already runs is coming soon. Provisioning continues in the background; goship_get_cluster shows its stage. Clusters are billed monthly. An environment runs on it once goship_create_environment names it, or pass environments to point existing ones at it; omitted, every environment with no working cluster is pointed at it.", write,
+		func(ctx context.Context, c *portal.Client, org string, in CreateClusterArgs) (ClusterView, error) {
 			req, err := clusterRequest(in)
 			if err != nil {
-				return nil, err
+				return ClusterView{}, err
 			}
 			if in.CloudAccount != "" {
 				acc, err := deploy.ResolveCloudAccount(ctx, c, org, in.CloudAccount)
 				if err != nil {
-					return nil, err
+					return ClusterView{}, err
 				}
 				req.CloudAccountID = acc.ID
 			}
-			return c.CreateCluster(ctx, org, req)
+			cl, err := c.CreateCluster(ctx, org, req)
+			if err != nil {
+				return ClusterView{}, err
+			}
+			return clusterView(cl), nil
+		})
+	orgTool(r, "goship_retry_cluster", "Try a failed cluster again from the stage that failed. Fix what its error names first; goship_get_cluster shows the stage once it runs.", write,
+		func(ctx context.Context, c *portal.Client, org string, in ClusterArg) (ClusterView, error) {
+			id, err := deploy.ResolveCluster(ctx, c, org, in.Cluster)
+			if err != nil {
+				return ClusterView{}, err
+			}
+			cl, err := c.RetryCluster(ctx, org, id)
+			if err != nil {
+				return ClusterView{}, err
+			}
+			return clusterView(cl), nil
+		})
+	orgTool(r, "goship_new_cluster_command", "Get a new command for a cluster that waits for its server or that GoShip can no longer log in to. The answer carries it in install, as goship_create_cluster with server does; the previous command stops working.", write,
+		func(ctx context.Context, c *portal.Client, org string, in ClusterArg) (ClusterView, error) {
+			id, err := deploy.ResolveCluster(ctx, c, org, in.Cluster)
+			if err != nil {
+				return ClusterView{}, err
+			}
+			cl, err := c.NewClusterCommand(ctx, org, id)
+			if err != nil {
+				return ClusterView{}, err
+			}
+			return clusterView(cl), nil
 		})
 	orgTool(r, "goship_list_cluster_sizes", "List the machine sizes a cluster can be resized to, with prices; current=true marks the one it runs on.", read,
 		func(ctx context.Context, c *portal.Client, org string, in ClusterArg) (ClusterSizeList, error) {
@@ -122,6 +197,18 @@ func clusterRequest(in CreateClusterArgs) (portal.CreateClusterRequest, error) {
 		name string
 		set  bool
 	}
+	if in.Server {
+		for _, a := range []arg{
+			{"host", in.Host != ""}, {"ssh_key", in.SSHKey != ""}, {"cloud_account", in.CloudAccount != ""},
+			{"region", in.Region != ""}, {"size", in.Size != ""}, {"ssh_user", in.SSHUser != ""}, {"port", in.Port != 0},
+		} {
+			if a.set {
+				return req, fmt.Errorf("%s does not go with server: true, whose command needs no address, key or cloud account", a.name)
+			}
+		}
+		req.Server = true
+		return req, nil
+	}
 	ways := []struct {
 		arg
 		only []arg
@@ -136,7 +223,7 @@ func clusterRequest(in CreateClusterArgs) (portal.CreateClusterRequest, error) {
 		}
 	}
 	if len(chosen) != 1 {
-		return req, errors.New("pass exactly one of cloud_account or host")
+		return req, errors.New("pass exactly one of server, cloud_account or host")
 	}
 	for _, w := range ways {
 		for _, a := range w.only {

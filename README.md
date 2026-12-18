@@ -161,19 +161,50 @@ within the trial's allowance; `goship app create`, `goship app plan`,
 `goship deploy` and `goship db create` say when billing starts.
 
 `goship plans --kind database` lists database plans. Clusters belong to the
-organization, and there are two ways to add one:
+organization, and there are two ways to add one: a server you already have, or
+a new machine on a connected cloud account.
 
 ```sh
-goship cluster create acme-vps --cloud my-account --region <region> --size <size>   # a new machine on a connected cloud account
-goship cluster create acme-vps --host 203.0.113.7 --ssh-key ~/.ssh/id_ed25519       # a machine you already run, over SSH
-goship cluster create acme-vps --cloud my-account --region <region> --size <size> --environment development,production   # and run those environments on it once it is active
+goship cluster create prod-1 --server                                              # a server you already have: run the command it prints there
+goship cluster create prod-1 --cloud my-account --region <region> --size <size>    # a new machine on a connected cloud account
+goship cluster create prod-1 --server --environment development,production         # and run those environments on it once it is active
 ```
+
+`--server` needs no address and no key. It prints one command to run on the
+server, valid for one server until the time it gives, and the ports to open at
+your provider's firewall:
+
+```
+$ goship cluster create prod-1 --server
+Creating cluster prod-1 on your server
+
+Run this on your server:
+
+  curl -fsSL https://goship.sh/install/<code> | sudo sh
+
+Valid until 15:04 UTC, for one server.
+Open at your provider's firewall: 22, 6443, 20443 and 20500 to 198.51.100.7; 80 and 443 to everyone.
+If your server's public address is not the one it reaches the internet from: curl -fsSL https://goship.sh/install/<code> | sudo sh -s -- --ip <address>
+
+→ Waiting for your server
+```
+
+Once the server runs it, GoShip installs in stages (Checking the server,
+Installing Kubernetes, Installing the build service, Testing the connection,
+Registering with GoShip, Measuring capacity) and the command follows them.
+If the server fails its checks, `goship cluster info prod-1` says why; fix it
+and run the same command again. A failed installation is tried again with
+`goship cluster retry prod-1`, from the stage that failed, and
+`goship cluster command prod-1` gives a new command (the previous one stops
+working). `goship cluster info prod-1 --details` prints what the server printed.
+For automation, `--host <address> --ssh-key <path>` connects a server over SSH
+with a key you pass instead.
 
 A cloud account is DigitalOcean, AWS or Google Cloud (`goship cloud connect
 <provider>`). Hetzner Cloud and Latitude.sh are coming soon, and so is
 connecting a Kubernetes cluster you already run.
 
-`goship clusters` lists them, and `goship cluster info|sizes|resize|rm` manage
+`goship clusters` lists them, and `goship cluster info|retry|command|sizes|resize|rm` manage
 one. A cluster you create is billed monthly by size; apps on it are not billed
 by plan. Cloud accounts (`goship cloud`) and database servers (`goship db server`)
 belong to the organization too: they take no project.
@@ -199,7 +230,7 @@ belong to the organization too: they take no project.
 | `goship volume create\|info\|bind\|unbind\|rm` | persistent disks, on a cluster of your own |
 | `goship environments` / `goship environment use\|create\|enable\|disable\|rm <slug>` | list the organization's environments, the cluster each runs on and whether it is enabled / choose one for this project / add one for every project (`--cluster`, `--db-server`) / allow or stop new work in one (staging starts disabled) / delete one nothing is left in |
 | `goship clusters [-A]` | list the clusters the organization can use: its own and, where the organization has it, GoShip's shared one; `--all` spans every organization you belong to |
-| `goship cluster create\|info\|sizes\|resize\|rm` | your own clusters: `create` provisions a machine on a connected cloud (`--cloud --region --size`) or connects one over SSH (`--host --ssh-key`); `--environment <slug>` (repeatable) points existing environments at the new cluster (left out: the ones with no working cluster); `resize` changes the size of one GoShip created |
+| `goship cluster create\|info\|retry\|command\|sizes\|resize\|rm` | your own clusters: `create --server` prints one command to run on a server you already have, `create --cloud --region --size` provisions a machine on a connected cloud, and `create --host --ssh-key` connects a server over SSH (for automation); `--environment <slug>` (repeatable) points existing environments at the new cluster (left out: the ones with no working cluster); `info` (or `show`) says why a cluster failed, with `--details` what its server printed; `retry` tries a failed installation again from the stage that failed; `command` gives a new command to run on the server (the previous one stops working); `resize` changes the size of one GoShip created |
 | `goship cloud providers\|connect\|list\|regions\|sizes\|disconnect` | the cloud accounts your clusters and database servers run on, shared by the whole organization: DigitalOcean, AWS and Google Cloud (Hetzner Cloud and Latitude.sh are coming soon) — AWS connects with `--role-arn` or `--access-keys-stdin`; `connect <provider> --account <id>` replaces the key of an API-key account already connected, in place |
 | `goship plans [--kind app\|database]` | what you can choose in the environment: priced on GoShip's cluster where the organization has it, sizes on your own |
 | `goship releases` / `goship rollback` | deploy history |
@@ -295,6 +326,8 @@ Commands that stream — `deploy`, `logs`, `run`, `shell`, `rollback` — reject
 progress instead (polls until the cluster is ready, for up to `--timeout`, 30 minutes by
 default), unless `--no-wait` or `-o json` is passed. Ctrl-C stops following, not the
 cluster: it keeps provisioning, and `goship cluster info <name>` shows where it got to.
+With `--server`, a follow that reaches `--timeout` before the server has run the command
+fails with `still waiting for the server`. `goship cluster retry` follows the same way.
 
 `deploy` and `rollback` show their steps; when one fails, its whole output is
 printed. `--verbose` (`-v`) shows the complete log as it arrives instead, and
@@ -404,9 +437,12 @@ before any of those. The project domain tools
 environment of a rule themselves. Environments, clusters, cloud accounts and database servers
 belong to the organization (`goship_list_environments`, `goship_list_clusters`,
 `goship_create_cluster`…) and take `org` only. A tool that deletes something
-should be given `environment` explicitly. `goship_create_cluster` takes an SSH key
-as its contents; connect a machine from the terminal instead
-(`goship cluster create --host … --ssh-key <path>`).
+should be given `environment` explicitly. `goship_create_cluster` with
+`server: true` adds a server you already have: the answer's `install.command`
+is one command to run on it, and nothing asks for a key or a password.
+`goship_retry_cluster` tries a failed installation again from the stage that
+failed, and `goship_new_cluster_command` gives a new command (the previous one
+stops working).
 
 If the server does not connect, check that `goship version` works in the shell
 the client was started from. "not logged in" means `goship login` has not been

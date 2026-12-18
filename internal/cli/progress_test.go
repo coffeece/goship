@@ -327,3 +327,65 @@ func TestBillingLineComesBeforeTheAddress(t *testing.T) {
 		})
 	}
 }
+
+// Bidirectional controls would reorder what the person reads.
+func TestLiveTailDropsBidiControls(t *testing.T) {
+	p, _, _ := newTestProgress(modeLive)
+	send(t, p, stepEv("build", "start", ""),
+		outputEv("build", "abc\u202edef\u2066g\u2069\u200eh\u200f\u061ci\u202aj\u202ck\n"))
+	f := p.frame()
+	if len(f) != 2 || f[1] != "      │ abcdefghijk" {
+		t.Errorf("frame = %q", f)
+	}
+}
+
+// A cluster's stage titles are longer than a deploy's: its rows pad to the
+// longest so the durations line up.
+func TestLiveRowsOfAClusterLineUp(t *testing.T) {
+	p := newClusterProgress(&strings.Builder{}, false)
+	p.mode = modeLive
+	for _, stage := range []string{"waiting_server", "checking_server", "installing_build", "measuring"} {
+		p.Begin(stage)
+		p.Done(stage, "")
+	}
+	var widths []int
+	for _, s := range p.steps {
+		row := p.liveRow(s)
+		widths = append(widths, len([]rune(row))-len([]rune(fmtDuration(s.end.Sub(s.start)))))
+	}
+	for _, w := range widths[1:] {
+		if w != widths[0] {
+			t.Fatalf("durations start at different columns: %v", widths)
+		}
+	}
+}
+
+// A deploy's rows keep the 12-column title.
+func TestLiveRowsOfADeployAreUnchanged(t *testing.T) {
+	p, _, clk := newTestProgress(modeLive)
+	send(t, p, stepEv("build", "start", ""))
+	clk.advance(2 * time.Second)
+	send(t, p, stepEv("build", "done", "image v7"))
+	if got, want := p.liveRow(p.steps[0]), "  ✓ Build        image v7                       2.0s"; got != want {
+		t.Errorf("row = %q, want %q", got, want)
+	}
+}
+
+// Below a block of its own, the view is set off by one blank line, on a
+// terminal (where it always leaves one) and anywhere else.
+func TestProgressBelowABlockLeavesOneBlankLine(t *testing.T) {
+	for _, tc := range []struct {
+		mode progressMode
+		want string
+	}{
+		{modePlain, "\n→ Waiting for your server\n"},
+		{modeLive, "\n  ⠋ Waiting for your server"},
+	} {
+		p, out, _ := newTestProgress(tc.mode)
+		p.gap = true
+		p.Begin("waiting_server")
+		if got := out.String(); !strings.HasPrefix(got, tc.want) {
+			t.Errorf("mode %d: %q, want it to start with %q", tc.mode, got, tc.want)
+		}
+	}
+}
