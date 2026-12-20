@@ -28,7 +28,7 @@ func reconnectPageHint(dashboard, org, clusterID, page string, err error) error 
 	}
 	return &reconnectHint{
 		msg: fmt.Sprintf("%s. Reconnect it from the dashboard: %s/orgs/%s/clusters/%s/%s",
-			strings.TrimRight(apiErr.Message, "."), dashboard, org, clusterID, page),
+			strings.TrimRight(OneLine(apiErr.Message), "."), dashboard, org, clusterID, page),
 		api: apiErr,
 	}
 }

