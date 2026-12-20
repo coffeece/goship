@@ -63,10 +63,11 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 			"--cloud --kubernetes creates a Kubernetes cluster that the provider runs in\n" +
 			"your account (Google Cloud), with --nodes nodes of machine type --size;\n" +
 			"--max-nodes lets it add nodes up to that many. On Google Cloud --region is\n" +
-			"a zone, such as southamerica-east1-a. All four are required, nothing is\n" +
-			"asked for, and the provider bills the cluster to your account. When the\n" +
-			"account's connection does not allow Kubernetes clusters yet, the command\n" +
-			"says how to update it and creates nothing.\n\n" +
+			"a zone, such as southamerica-east1-a; `goship cloud kubernetes <account>`\n" +
+			"lists the zones and, with --region <zone>, the machine types. All four are\n" +
+			"required, nothing is asked for, and the provider bills the cluster to your\n" +
+			"account. When the account's connection does not allow Kubernetes clusters\n" +
+			"yet, the command says how to update it and creates nothing.\n\n" +
 			"A cluster belongs to the organization: an environment runs on it once\n" +
 			"`goship environment create --cluster` names it. --environment points\n" +
 			"existing environments at the new cluster so they run on it once it is\n" +
@@ -226,7 +227,7 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 
 	f := cmd.Flags()
 	f.StringVar(&cloudRef, "cloud", "", "cloud account id or label to provision the machine on")
-	f.StringVar(&region, "region", "", "region slug (see `goship cloud regions`); prompted on a terminal when omitted; with --kubernetes on Google Cloud, a zone such as southamerica-east1-a")
+	f.StringVar(&region, "region", "", "region slug (see `goship cloud regions`); prompted on a terminal when omitted; with --kubernetes on Google Cloud, a zone such as southamerica-east1-a (see `goship cloud kubernetes`)")
 	f.StringVar(&size, "size", "", "size slug (see `goship cloud sizes`); prompted on a terminal when omitted; with --kubernetes, the nodes' machine type")
 	f.BoolVar(&kubernetes, "kubernetes", false, "with --cloud: a Kubernetes cluster the provider runs in your account, instead of a machine")
 	f.IntVar(&nodes, "nodes", 0, "with --kubernetes: how many nodes (required)")

@@ -92,7 +92,7 @@ func newCloudCmd(app *App) *cobra.Command {
 	list := newOrgListCmd(app, "list", "List the cloud accounts of the current organization, or --all of them", (*portal.Client).CloudAccounts, skipForbiddenPlaces)
 	list.RunE = refuseProjectFlag(list.RunE)
 
-	cmd.AddCommand(providers, list, newCloudConnectCmd(app), newCloudRegionsCmd(app), newCloudSizesCmd(app), newCloudDisconnectCmd(app))
+	cmd.AddCommand(providers, list, newCloudConnectCmd(app), newCloudRegionsCmd(app), newCloudSizesCmd(app), newCloudKubernetesCmd(app), newCloudDisconnectCmd(app))
 	return cmd
 }
 

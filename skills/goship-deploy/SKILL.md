@@ -172,7 +172,8 @@ that grows pays the higher band for that time. Name both before creating it
 and link the provider's prices, never a guessed figure.
 `goship_list_kubernetes_options` with the account lists the zones; called again
 with `region` set to one, it lists the machine types with the provider's
-prices, the Kubernetes version and the provider's fixed `costs`. It is rate
+prices, the Kubernetes version and the provider's fixed `costs` (CLI `goship
+cloud kubernetes <account> [--region <zone>]`). It is rate
 limited: once per choice, never in a loop. Then `goship_create_cluster` with
 `cloud_account`, `kubernetes: true`, `region` (a zone, such as
 `southamerica-east1-a`, not a region), `size` (the nodes' machine type) and
