@@ -780,16 +780,17 @@ func TestListKubernetesOptionsTool(t *testing.T) {
 }
 
 // goship_scale_cluster changes a managed cluster's nodes, sending only what
-// it was given: max_nodes 0, a fixed pool, is sent, not dropped.
-func TestScaleClusterToolIsAWriteTool(t *testing.T) {
+// it was given: max_nodes 0, a fixed pool, is sent, not dropped. It replaces
+// or removes nodes the apps run on, so it is confirmed like a resize.
+func TestScaleClusterToolIsADestructiveTool(t *testing.T) {
 	tl := toolsByName(t, Options{})["goship_scale_cluster"]
 	if tl == nil {
 		t.Fatal("goship_scale_cluster is not registered")
 	}
-	if a := tl.Annotations; a.ReadOnlyHint || a.DestructiveHint == nil || *a.DestructiveHint {
-		t.Errorf("annotations %+v: want a non-destructive write", a)
+	if a := tl.Annotations; a.ReadOnlyHint || a.DestructiveHint != nil && !*a.DestructiveHint {
+		t.Errorf("annotations %+v: want destructive", a)
 	}
-	for _, s := range []string{"restart", "replace", "goship_resize_cluster"} {
+	for _, s := range []string{"the nodes are replaced and the apps restart once", "removing nodes moves the apps that ran on them", "confirm with the user", "goship_resize_cluster"} {
 		if !strings.Contains(tl.Description, s) {
 			t.Errorf("description lacks %q: %s", s, tl.Description)
 		}

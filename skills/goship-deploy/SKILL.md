@@ -194,8 +194,9 @@ retry.
 On these clusters apps run without a sandbox, and volumes are the provider's
 disks (`gcp-disk` in the environment's `volume_plans`), never a local disk.
 `goship_scale_cluster` changes `nodes`, `max_nodes` (`0` fixes the count) or
-`size`; only what is given changes. A new `size` replaces the nodes and
-restarts the apps once: confirm it first. Follow it with `goship_get_cluster`
+`size`; only what is given changes. It is destructive: confirm every call with
+the person, saying what it does (a new `size` replaces the nodes and restarts
+the apps once; fewer nodes moves the apps that ran on the removed ones). Follow it with `goship_get_cluster`
 (`changing_nodes`, `waiting_cluster`, `measuring`); it failed when the cluster
 is `active` again with `resize_message`. `goship_resize_cluster` is for a
 machine only, and a machine is never scaled.
@@ -509,7 +510,7 @@ rotate).
   instance GoShip can no longer reach; it keeps running and billing at Google
   until the customer deletes it there.
 
-Destructive tools (`goship_delete_*`, `goship_resize_cluster`,
+Destructive tools (`goship_delete_*`, `goship_resize_cluster`, `goship_scale_cluster`,
 `goship_revoke_api_token`, `goship_revoke_deploy_token`) must be confirmed with the user every time. Pass
 `environment` explicitly to the ones that act inside one (`goship_delete_app`,
 `goship_delete_database`, `goship_delete_volume`).

@@ -47,7 +47,7 @@
 | `goship_new_cluster_command` | `goship cluster command <cluster>` (the previous command stops working) |
 | `goship_list_kubernetes_options` | none: `goship cluster create --kubernetes` reads the same options itself (zones, machine types, version, the provider's costs, or how to update the connection) |
 | `goship_list_cluster_sizes` / `goship_resize_cluster` | `goship cluster sizes <cluster>` / `goship cluster resize <cluster> --size <slug>` (a machine only; on `reconnect_required`, send the user to the dashboard link in the error) |
-| `goship_scale_cluster` | `goship cluster scale <cluster> [--nodes n] [--max-nodes m] [--size <machine type>] --no-wait` (a Kubernetes cluster the provider runs only; `--max-nodes 0` fixes the count; `--size` restarts the apps once; follow with `goship cluster info <cluster>`) |
+| `goship_scale_cluster` | `goship cluster scale <cluster> [--nodes n] [--max-nodes m] [--size <machine type>] --no-wait` (a Kubernetes cluster the provider runs only; `--max-nodes 0` fixes the count; `--size` replaces the nodes and restarts the apps once; the tool is destructive: confirm every change; follow with `goship cluster info <cluster>`) |
 | `goship_delete_cluster` | `goship cluster rm <cluster> [--destroy-server]` (a Kubernetes cluster the provider runs is deleted in the customer's account: the command asks, `-y` needs `--destroy-server`, the tool `destroy_server: true`) |
 | `goship_list_volumes` / `goship_get_volume` / `goship_create_volume` / `goship_bind_volume` / `goship_unbind_volume` / `goship_delete_volume` | `goship volumes` / `goship volume info\|create\|bind\|unbind\|rm` (volumes need an environment on a cluster of the organization's own) |
 | `goship_list_plans` | `goship plans [--kind app\|database]` |

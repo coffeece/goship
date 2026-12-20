@@ -142,7 +142,7 @@ func TestEveryToolIsPrefixedAndAnnotated(t *testing.T) {
 		if readish != tl.Annotations.ReadOnlyHint {
 			t.Errorf("%s: ReadOnlyHint = %v", tl.Name, tl.Annotations.ReadOnlyHint)
 		}
-		destructiveish := strings.HasPrefix(tl.Name, "goship_delete_") || tl.Name == "goship_revoke_api_token" || tl.Name == "goship_revoke_deploy_token" || tl.Name == "goship_resize_cluster" ||
+		destructiveish := strings.HasPrefix(tl.Name, "goship_delete_") || tl.Name == "goship_revoke_api_token" || tl.Name == "goship_revoke_deploy_token" || tl.Name == "goship_resize_cluster" || tl.Name == "goship_scale_cluster" ||
 			tl.Name == "goship_remove_project_domain" || tl.Name == "goship_enable_database_server_pitr" || tl.Name == "goship_resize_database_server"
 		if destructiveish {
 			if tl.Annotations.DestructiveHint != nil && !*tl.Annotations.DestructiveHint {
@@ -233,7 +233,7 @@ func TestEnvironmentAndClusterToolsAreRegistered(t *testing.T) {
 		"goship_retry_cluster":           write,
 		"goship_new_cluster_command":     write,
 		"goship_resize_cluster":          destructive,
-		"goship_scale_cluster":           write,
+		"goship_scale_cluster":           destructive,
 		"goship_delete_cluster":          destructive,
 		"goship_list_kubernetes_options": read,
 	} {

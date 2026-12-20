@@ -421,7 +421,9 @@ Every tool is marked as a read, a write or destructive. The destructive ones
 ask the agent to confirm with you first: every `goship_delete_*`,
 `goship_revoke_api_token`, `goship_revoke_deploy_token`,
 `goship_remove_project_domain`,
-`goship_resize_cluster` (its apps are down for a few minutes) and
+`goship_resize_cluster` (its apps are down for a few minutes),
+`goship_scale_cluster` (a new machine type replaces the nodes and restarts the
+apps; fewer nodes moves the apps that ran on them),
 `goship_resize_database_server` and `goship_enable_database_server_pitr` (both
 restart the database server). `login`, `cloud connect` and `shell` stay in the
 terminal: they need a browser or a TTY. `goship_logs` never follows and returns
