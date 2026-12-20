@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -563,5 +565,378 @@ func TestCreateClusterHostIsAnIPv4Address(t *testing.T) {
 	desc := properties(t, toolsByName(t, Options{})["goship_create_cluster"])["host"]
 	if !strings.Contains(desc, "its public IPv4 address") || strings.Contains(desc, "hostname") {
 		t.Errorf("host: %q", desc)
+	}
+}
+
+const (
+	gcpAccounts = `[{"id":"acc-gcp","provider":"gcp","label":"acme-gcp"}]`
+	k8sOptions  = `{"ready":true,"regions":[{"slug":"southamerica-east1-a","label":"São Paulo (a)","country":"BR"}],` +
+		`"sizes":[{"slug":"e2-standard-2","label":"e2-standard-2","vcpu":2,"memory_mb":8192,"price_monthly":48.9,"currency":"USD"}],` +
+		`"version":"1.36.4-gke.200","costs":[{"label":"Cluster management fee","monthly":73,"currency":"USD","note":"one zonal cluster is free","url":"https://cloud.google.com/kubernetes-engine/pricing"}]}`
+	notReadyMsg = "Your Google Cloud connection does not allow Kubernetes clusters yet. Update the connection in Settings, Cloud accounts, then try again."
+	managedRead = `{"id":"c-k8s","name":"prod","type":"managed","status":"active","cloud_provider":"gcp","cloud_region":"southamerica-east1-a",` +
+		`"cloud_size":"e2-standard-2","node_count":2,"node_min":2,"node_max":4,"nodes_ready":2,"kubernetes_version":"1.36.4-gke.200",` +
+		`"cloud_cluster_id":"goship-prod-7f3a","can_scale":true,"health_code":"lost_access"}`
+)
+
+// kubernetesAPI is an organization with a connected Google Cloud account
+// whose Kubernetes options are what the test answers, and one managed
+// cluster beside a machine. It records every call but the account and
+// cluster lists, in order.
+func kubernetesAPI(t *testing.T, options func(w http.ResponseWriter, r *http.Request), calls *[]string) string {
+	t.Helper()
+	return api(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if !strings.HasSuffix(r.URL.Path, "/clusters") && !strings.HasSuffix(r.URL.Path, "/cloud-accounts") || r.Method != http.MethodGet {
+			*calls = append(*calls, strings.TrimSpace(r.Method+" "+r.URL.RequestURI()+" "+string(b)))
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/orgs/acme/cloud-accounts":
+			w.Write([]byte(gcpAccounts)) //nolint:errcheck
+		case "GET /api/v1/orgs/acme/cloud-accounts/acc-gcp/kubernetes":
+			options(w, r)
+		case "GET /api/v1/orgs/acme/clusters":
+			w.Write([]byte(`[` + managedRead + `,{"id":"c-home","name":"vulcan","type":"vps","status":"active"}]`)) //nolint:errcheck
+		case "GET /api/v1/orgs/acme/clusters/c-k8s":
+			w.Write([]byte(managedRead)) //nolint:errcheck
+		case "GET /api/v1/orgs/acme/clusters/c-home":
+			w.Write([]byte(`{"id":"c-home","name":"vulcan","type":"vps","status":"active"}`)) //nolint:errcheck
+		case "POST /api/v1/orgs/acme/clusters":
+			w.WriteHeader(http.StatusAccepted)
+			w.Write([]byte(`{"id":"c-k8s","name":"prod","type":"managed","status":"creating","stage":"creating_cluster","node_count":2,"node_min":2,"node_max":4}`)) //nolint:errcheck
+		case "POST /api/v1/orgs/acme/clusters/c-k8s/scale":
+			w.WriteHeader(http.StatusAccepted)
+			w.Write([]byte(`{"id":"c-k8s","name":"prod","type":"managed","status":"resizing","stage":"changing_nodes"}`)) //nolint:errcheck
+		case "DELETE /api/v1/orgs/acme/clusters/c-k8s", "DELETE /api/v1/orgs/acme/clusters/c-home":
+			w.WriteHeader(http.StatusAccepted)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+}
+
+func readyOptions(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(k8sOptions)) } //nolint:errcheck
+
+// goship_create_cluster with kubernetes asks for a Kubernetes cluster the
+// provider runs, as `goship cluster create --kubernetes` does: the options
+// are read first, so a GoShip that cannot make one creates nothing.
+func TestCreateClusterToolTakesKubernetes(t *testing.T) {
+	tl := toolsByName(t, Options{})["goship_create_cluster"]
+	props := properties(t, tl)
+	for _, p := range []string{"kubernetes", "nodes", "max_nodes"} {
+		if props[p] == "" {
+			t.Errorf("no %s argument: %s", p, schema(t, tl))
+		}
+	}
+	if !strings.Contains(props["region"], "zone") || !strings.Contains(tl.Description, "goship_list_kubernetes_options") {
+		t.Errorf("region %q, description %q", props["region"], tl.Description)
+	}
+
+	k8s := map[string]any{"name": "prod", "kubernetes": true, "cloud_account": "acme-gcp", "region": "southamerica-east1-a", "size": "e2-standard-2", "nodes": 2}
+	with := func(extra map[string]any) map[string]any {
+		args := maps.Clone(k8s)
+		maps.Copy(args, extra)
+		return args
+	}
+	const options = "GET /api/v1/orgs/acme/cloud-accounts/acc-gcp/kubernetes?region=southamerica-east1-a"
+
+	t.Run("creates after reading the options", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			args map[string]any
+			want string
+		}{
+			{"scales", with(map[string]any{"max_nodes": 4, "environments": []string{"production"}}),
+				`{"name":"prod","cloud_account_id":"acc-gcp","region":"southamerica-east1-a","size":"e2-standard-2","environments":["production"],"kind":"kubernetes","nodes":2,"max_nodes":4}`},
+			{"fixed pool", k8s,
+				`{"name":"prod","cloud_account_id":"acc-gcp","region":"southamerica-east1-a","size":"e2-standard-2","kind":"kubernetes","nodes":2}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var calls []string
+				cs := session(t, fakeClients{url: kubernetesAPI(t, readyOptions, &calls), token: "tok", org: "acme"}, Options{})
+				res := call(t, cs, "goship_create_cluster", tc.args)
+				if res.IsError {
+					t.Fatal(text(res))
+				}
+				want := []string{options, "POST /api/v1/orgs/acme/clusters " + tc.want}
+				if !slices.Equal(calls, want) {
+					t.Errorf("calls\n%q\nwant\n%q", calls, want)
+				}
+				if got := structured(t, res); got["type"] != "managed" || got["stage"] != "creating_cluster" || got["node_max"] != float64(4) {
+					t.Errorf("result %v", got)
+				}
+			})
+		}
+	})
+
+	t.Run("refused before any call", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, want string
+			args       map[string]any
+		}{
+			{"nodes without kubernetes", "nodes only applies with kubernetes", map[string]any{"name": "e", "cloud_account": "acme-gcp", "region": "r", "size": "s", "nodes": 2}},
+			{"max_nodes without kubernetes", "max_nodes only applies with kubernetes", map[string]any{"name": "e", "cloud_account": "acme-gcp", "region": "r", "size": "s", "max_nodes": 4}},
+			{"kubernetes with server", "kubernetes does not go with server", with(map[string]any{"server": true})},
+			{"kubernetes with host", "kubernetes does not go with host", with(map[string]any{"host": "203.0.113.7", "ssh_key": "K"})},
+			{"no cloud account", "kubernetes needs cloud_account, region, size and nodes (missing cloud_account)", with(map[string]any{"cloud_account": ""})},
+			{"no region", "kubernetes needs cloud_account, region, size and nodes (missing region)", with(map[string]any{"region": ""})},
+			{"no size", "kubernetes needs cloud_account, region, size and nodes (missing size)", with(map[string]any{"size": ""})},
+			{"no nodes", "kubernetes needs cloud_account, region, size and nodes (missing nodes)", with(map[string]any{"nodes": 0})},
+			{"negative max_nodes", "max_nodes cannot be negative", with(map[string]any{"max_nodes": -1})},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var calls []string
+				cs := session(t, fakeClients{url: kubernetesAPI(t, readyOptions, &calls), token: "tok", org: "acme"}, Options{})
+				res := call(t, cs, "goship_create_cluster", tc.args)
+				if !res.IsError || !strings.Contains(text(res), tc.want) || len(calls) != 0 {
+					t.Errorf("isError=%v %q, calls %v; want %q", res.IsError, text(res), calls, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("creates nothing when the options say no", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			options func(w http.ResponseWriter, r *http.Request)
+			want    []string
+		}{
+			{"connection needs an update", func(w http.ResponseWriter, _ *http.Request) {
+				w.Write([]byte(`{"ready":false,"update":{"method":"gcp_command","project_id":"acme-prod","can_reconnect":true},"message":"` + notReadyMsg + `"}`)) //nolint:errcheck
+			}, []string{notReadyMsg, "goship cloud connect gcp --gcp-project acme-prod", "/orgs/acme/clusters/new", "call goship_create_cluster again"}},
+			{"a GoShip without the route", func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNotFound)
+				w.Write([]byte(`{"error":"not found"}`)) //nolint:errcheck
+			}, []string{"this GoShip does not offer Kubernetes clusters yet"}},
+			{"coming soon", func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusBadRequest)
+				w.Write([]byte(`{"error":"Kubernetes clusters are coming soon","code":"invalid_request"}`)) //nolint:errcheck
+			}, []string{"Kubernetes clusters are coming soon", "code: invalid_request"}},
+			{"no version GoShip supports", func(w http.ResponseWriter, _ *http.Request) {
+				w.Write([]byte(`{"ready":true,"message":"Google Cloud offers no Kubernetes version GoShip supports in this zone."}`)) //nolint:errcheck
+			}, []string{"Google Cloud offers no Kubernetes version GoShip supports in this zone."}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var calls []string
+				cs := session(t, fakeClients{url: kubernetesAPI(t, tc.options, &calls), token: "tok", org: "acme"}, Options{})
+				res := call(t, cs, "goship_create_cluster", k8s)
+				if !res.IsError || !slices.Equal(calls, []string{options}) {
+					t.Fatalf("isError=%v %q, calls %v", res.IsError, text(res), calls)
+				}
+				for _, s := range tc.want {
+					if !strings.Contains(text(res), s) {
+						t.Errorf("missing %q in %q", s, text(res))
+					}
+				}
+			})
+		}
+	})
+}
+
+// goship_list_kubernetes_options is what an agent picks a zone and a machine
+// type from, and it says when the connection needs an update first.
+func TestListKubernetesOptionsTool(t *testing.T) {
+	var calls []string
+	cs := session(t, fakeClients{url: kubernetesAPI(t, readyOptions, &calls), token: "tok", org: "acme"}, Options{})
+	res := call(t, cs, "goship_list_kubernetes_options", map[string]any{"cloud_account": "acme-gcp", "region": "southamerica-east1-a"})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	got := structured(t, res)
+	sizes, _ := got["sizes"].([]any)
+	costs, _ := got["costs"].([]any)
+	regions, _ := got["regions"].([]any)
+	if got["ready"] != true || got["version"] != "1.36.4-gke.200" || len(sizes) != 1 || len(costs) != 1 || len(regions) != 1 {
+		t.Errorf("result %v", got)
+	}
+	if !slices.Equal(calls, []string{"GET /api/v1/orgs/acme/cloud-accounts/acc-gcp/kubernetes?region=southamerica-east1-a"}) {
+		t.Errorf("calls %v", calls)
+	}
+
+	calls = nil
+	notReady := func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{"ready":false,"update":{"method":"gcp_command","project_id":"acme-prod","can_reconnect":true},"message":"` + notReadyMsg + `"}`)) //nolint:errcheck
+	}
+	cs = session(t, fakeClients{url: kubernetesAPI(t, notReady, &calls), token: "tok", org: "acme"}, Options{})
+	res = call(t, cs, "goship_list_kubernetes_options", map[string]any{"cloud_account": "acme-gcp"})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	got = structured(t, res)
+	steps, _ := json.Marshal(got["steps"])
+	if got["ready"] != false || !strings.Contains(string(steps), "goship cloud connect gcp --gcp-project acme-prod") || !strings.Contains(string(steps), "/orgs/acme/clusters/new") {
+		t.Errorf("result %v", got)
+	}
+	if !slices.Equal(calls, []string{"GET /api/v1/orgs/acme/cloud-accounts/acc-gcp/kubernetes"}) {
+		t.Errorf("calls %v", calls)
+	}
+
+	notFound := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }
+	cs = session(t, fakeClients{url: kubernetesAPI(t, notFound, &calls), token: "tok", org: "acme"}, Options{})
+	if res := call(t, cs, "goship_list_kubernetes_options", map[string]any{"cloud_account": "acme-gcp"}); !res.IsError || !strings.Contains(text(res), "this GoShip does not offer Kubernetes clusters yet") {
+		t.Errorf("isError=%v %q", res.IsError, text(res))
+	}
+}
+
+// goship_scale_cluster changes a managed cluster's nodes, sending only what
+// it was given: max_nodes 0, a fixed pool, is sent, not dropped.
+func TestScaleClusterToolIsAWriteTool(t *testing.T) {
+	tl := toolsByName(t, Options{})["goship_scale_cluster"]
+	if tl == nil {
+		t.Fatal("goship_scale_cluster is not registered")
+	}
+	if a := tl.Annotations; a.ReadOnlyHint || a.DestructiveHint == nil || *a.DestructiveHint {
+		t.Errorf("annotations %+v: want a non-destructive write", a)
+	}
+	for _, s := range []string{"restart", "replace", "goship_resize_cluster"} {
+		if !strings.Contains(tl.Description, s) {
+			t.Errorf("description lacks %q: %s", s, tl.Description)
+		}
+	}
+
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+		want string
+	}{
+		{"nodes", map[string]any{"nodes": 3}, `{"nodes":3}`},
+		{"a fixed pool", map[string]any{"max_nodes": 0}, `{"max_nodes":0}`},
+		{"machine type", map[string]any{"size": "e2-standard-4"}, `{"size":"e2-standard-4"}`},
+		{"all three", map[string]any{"nodes": 2, "max_nodes": 6, "size": "e2-standard-4"}, `{"nodes":2,"max_nodes":6,"size":"e2-standard-4"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []string
+			cs := session(t, fakeClients{url: kubernetesAPI(t, readyOptions, &calls), token: "tok", org: "acme"}, Options{})
+			args := map[string]any{"cluster": "prod"}
+			maps.Copy(args, tc.args)
+			res := call(t, cs, "goship_scale_cluster", args)
+			if res.IsError {
+				t.Fatal(text(res))
+			}
+			if want := []string{"POST /api/v1/orgs/acme/clusters/c-k8s/scale " + tc.want}; !slices.Equal(calls, want) {
+				t.Errorf("calls %q, want %q", calls, want)
+			}
+			if !strings.Contains(text(res), "goship_get_cluster") {
+				t.Errorf("answer %q", text(res))
+			}
+		})
+	}
+
+	var calls []string
+	cs := session(t, fakeClients{url: kubernetesAPI(t, readyOptions, &calls), token: "tok", org: "acme"}, Options{})
+	res := call(t, cs, "goship_scale_cluster", map[string]any{"cluster": "prod"})
+	if !res.IsError || !strings.Contains(text(res), "pass at least one of nodes, max_nodes or size") || len(calls) != 0 {
+		t.Errorf("isError=%v %q, calls %v", res.IsError, text(res), calls)
+	}
+
+	url := api(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.Write([]byte(`[{"id":"c-k8s","name":"prod","type":"managed"}]`)) //nolint:errcheck
+			return
+		}
+		w.WriteHeader(http.StatusConflict)
+		w.Write([]byte(`{"error":"reconnect the Google Cloud account to change this cluster","code":"reconnect_required"}`)) //nolint:errcheck
+	})
+	cs = session(t, fakeClients{url: url, token: "tok", org: "acme"}, Options{})
+	res = call(t, cs, "goship_scale_cluster", map[string]any{"cluster": "prod", "nodes": 3})
+	if !res.IsError || !strings.Contains(text(res), "/orgs/acme/clusters/c-k8s/scale") || lastLine(text(res)) != "code: reconnect_required" {
+		t.Errorf("isError=%v %q", res.IsError, text(res))
+	}
+}
+
+// A managed cluster's read carries its nodes, its version, its name at the
+// provider and its health in a sentence; a machine's answer gains nothing.
+func TestClusterViewCarriesNodesAndVersion(t *testing.T) {
+	var calls []string
+	cs := session(t, fakeClients{url: kubernetesAPI(t, readyOptions, &calls), token: "tok", org: "acme"}, Options{})
+	const health = "GoShip lost access to this cluster: reconnect the Google Cloud account in Settings, Cloud accounts."
+	check := func(t *testing.T, got map[string]any) {
+		t.Helper()
+		for key, want := range map[string]any{
+			"node_count": float64(2), "node_min": float64(2), "node_max": float64(4), "kubernetes_version": "1.36.4-gke.200",
+			"cloud_cluster_id": "goship-prod-7f3a", "health_code": "lost_access", "health": health, "can_scale": true,
+		} {
+			if got[key] != want {
+				t.Errorf("%s = %v, want %v", key, got[key], want)
+			}
+		}
+	}
+	machineHasNone := func(t *testing.T, got map[string]any) {
+		t.Helper()
+		for _, key := range []string{"node_count", "node_min", "node_max", "nodes_ready", "kubernetes_version", "cloud_cluster_id", "health_code", "health", "can_scale"} {
+			if _, ok := got[key]; ok {
+				t.Errorf("a machine's answer has %s: %v", key, got)
+			}
+		}
+	}
+
+	res := call(t, cs, "goship_get_cluster", map[string]any{"cluster": "prod"})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	got := structured(t, res)
+	check(t, got)
+	if got["nodes_ready"] != float64(2) {
+		t.Errorf("nodes_ready = %v", got["nodes_ready"])
+	}
+	res = call(t, cs, "goship_get_cluster", map[string]any{"cluster": "vulcan"})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	machineHasNone(t, structured(t, res))
+
+	res = call(t, cs, "goship_list_clusters", nil)
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	list, _ := structured(t, res)["clusters"].([]any)
+	if len(list) != 2 {
+		t.Fatalf("list %v", list)
+	}
+	first, _ := list[0].(map[string]any)
+	second, _ := list[1].(map[string]any)
+	check(t, first)
+	machineHasNone(t, second)
+}
+
+// Removing a Kubernetes cluster the provider runs deletes it in the
+// customer's account: without destroy_server the tool refuses before any
+// delete, with the API's sentence.
+func TestDeleteClusterOfAManagedClusterNeedsDestroyServer(t *testing.T) {
+	tl := toolsByName(t, Options{})["goship_delete_cluster"]
+	if d := properties(t, tl)["destroy_server"]; !strings.Contains(d, "machine") || !strings.Contains(d, "Kubernetes") || !strings.Contains(d, "load balancer and disks") {
+		t.Errorf("destroy_server: %q", d)
+	}
+	if !strings.Contains(tl.Description, "Kubernetes") {
+		t.Errorf("description %q", tl.Description)
+	}
+
+	var calls []string
+	cs := session(t, fakeClients{url: kubernetesAPI(t, readyOptions, &calls), token: "tok", org: "acme"}, Options{})
+	res := call(t, cs, "goship_delete_cluster", map[string]any{"cluster": "prod"})
+	const refusal = "Removing this cluster deletes it in your Google Cloud account, with its load balancer and disks. Confirm with destroy_server: true."
+	if !res.IsError || !strings.Contains(text(res), refusal) || len(calls) != 0 {
+		t.Errorf("isError=%v %q, calls %v", res.IsError, text(res), calls)
+	}
+
+	res = call(t, cs, "goship_delete_cluster", map[string]any{"cluster": "prod", "destroy_server": true})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	if want := []string{`DELETE /api/v1/orgs/acme/clusters/c-k8s {"destroy_server":true}`}; !slices.Equal(calls, want) {
+		t.Errorf("calls %q, want %q", calls, want)
+	}
+	for _, s := range []string{"being deleted in your Google Cloud account", "half an hour", "goship_list_clusters"} {
+		if !strings.Contains(text(res), s) {
+			t.Errorf("answer lacks %q: %q", s, text(res))
+		}
+	}
+
+	// A machine is removed as before.
+	calls = nil
+	if res := call(t, cs, "goship_delete_cluster", map[string]any{"cluster": "vulcan"}); res.IsError || text(res) == "" ||
+		!slices.Equal(calls, []string{`DELETE /api/v1/orgs/acme/clusters/c-home {"destroy_server":false}`}) {
+		t.Errorf("isError=%v %q, calls %v", res.IsError, text(res), calls)
 	}
 }

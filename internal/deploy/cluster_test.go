@@ -2,8 +2,10 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -88,5 +90,57 @@ func TestClusterNodes(t *testing.T) {
 		if got := ClusterNodes(&tc.c); got != tc.want {
 			t.Errorf("%+v: %q, want %q", tc.c, got, tc.want)
 		}
+	}
+}
+
+// A GoShip without the options route says so in a sentence, and an account
+// that is ready with no version GoShip supports is refused with the API's.
+func TestKubernetesOptions(t *testing.T) {
+	answer := ""
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/orgs/acme/cloud-accounts/acc-1/kubernetes" || r.URL.Query().Get("region") != "z-a" {
+			t.Errorf("unexpected %s", r.URL)
+		}
+		w.WriteHeader(status)
+		w.Write([]byte(answer)) //nolint:errcheck
+	}))
+	defer srv.Close()
+	client := portal.New(srv.URL, "t")
+	ctx := context.Background()
+
+	answer = `{"ready":true,"version":"1.36.4-gke.200"}`
+	if o, err := KubernetesOptions(ctx, client, "acme", "acc-1", "z-a"); err != nil || o.Version != "1.36.4-gke.200" {
+		t.Errorf("ready: %+v, %v", o, err)
+	}
+	answer = `{"ready":false,"update":{"method":"gcp_command","can_reconnect":true}}`
+	if o, err := KubernetesOptions(ctx, client, "acme", "acc-1", "z-a"); err != nil || o.Ready || o.Update == nil {
+		t.Errorf("not ready: %+v, %v", o, err)
+	}
+	answer = `{"ready":true,"message":"No version GoShip supports here."}`
+	if _, err := KubernetesOptions(ctx, client, "acme", "acc-1", "z-a"); err == nil || err.Error() != "No version GoShip supports here." {
+		t.Errorf("no version: %v", err)
+	}
+	status, answer = http.StatusNotFound, `{"error":"not found"}`
+	if _, err := KubernetesOptions(ctx, client, "acme", "acc-1", "z-a"); !errors.Is(err, ErrKubernetesNotOffered) || err.Error() != "this GoShip does not offer Kubernetes clusters yet" {
+		t.Errorf("no route: %v", err)
+	}
+}
+
+func TestKubernetesUpdateLines(t *testing.T) {
+	account := &portal.CloudAccount{ID: "acc-1", Provider: "gcp", Label: "acme-gcp"}
+	o := &portal.KubernetesOptions{Update: &portal.AccountUpdate{Method: "gcp_command", ProjectID: "acme-prod", CanReconnect: true}, Message: "Update the connection."}
+	want := []string{
+		"Update the connection.",
+		"Run GoShip's setup for the project again: goship cloud connect gcp --gcp-project acme-prod",
+		"The role covers every cluster of the project.",
+		"Or update it from the dashboard: https://dashboard.example/orgs/acme/clusters/new",
+	}
+	if got := KubernetesUpdateLines(account, o, "https://dashboard.example", "acme"); !slices.Equal(got, want) {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+	o.Message = ""
+	if got := KubernetesUpdateLines(account, o, "https://dashboard.example", "acme"); got[0] != "The acme-gcp connection does not allow Kubernetes clusters yet." {
+		t.Errorf("no message: %q", got)
 	}
 }

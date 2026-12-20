@@ -278,26 +278,19 @@ func kubernetesFlagsError(cmd *cobra.Command, nodes, maxNodes int) error {
 	return nil
 }
 
-// errKubernetesNotOffered is a GoShip without the Kubernetes options route.
-var errKubernetesNotOffered = errors.New("this GoShip does not offer Kubernetes clusters yet")
-
 // kubernetesOptions reads whether the account can have a Kubernetes cluster
-// in region. A GoShip that does not know the route would read the create as
-// a machine's, so it is asked first. An account that is not ready gets how to
-// update it on stderr, and the command exits 1 without creating anything.
+// in region. An account that is not ready gets how to update it on stderr,
+// and the command exits 1 without creating anything.
 func kubernetesOptions(cmd *cobra.Command, app *App, org string, account *portal.CloudAccount, region string) (*portal.KubernetesOptions, error) {
-	opts, err := app.Portal().KubernetesOptions(cmd.Context(), org, account.ID, region)
-	if portal.IsNotFound(err) {
-		return nil, errKubernetesNotOffered
+	opts, err := deploy.KubernetesOptions(cmd.Context(), app.Portal(), org, account.ID, region)
+	var refusal deploy.KubernetesRefusal
+	if errors.As(err, &refusal) {
+		return nil, errors.New(printableText(string(refusal)))
 	}
 	if err != nil {
 		return nil, err
 	}
 	if opts.Ready {
-		// Ready with no version GoShip supports: the sentence says so.
-		if opts.Version == "" && opts.Message != "" {
-			return nil, errors.New(printableText(opts.Message))
-		}
 		return opts, nil
 	}
 	if app.Global.Output == render.JSON {
@@ -307,15 +300,9 @@ func kubernetesOptions(cmd *cobra.Command, app *App, org string, account *portal
 		return nil, ExitCode(1)
 	}
 	w := cmd.ErrOrStderr()
-	if opts.Message != "" {
-		fmt.Fprintln(w, printableText(opts.Message))
-	} else {
-		fmt.Fprintf(w, "The %s connection does not allow Kubernetes clusters yet.\n", printable(account.Label))
+	for _, line := range deploy.KubernetesUpdateLines(account, opts, app.Portal().DashboardURL(), org) {
+		fmt.Fprintln(w, printableText(line))
 	}
-	for _, line := range deploy.AccountUpdateSteps(account.Provider, account.Label, opts.Update) {
-		fmt.Fprintln(w, printable(line))
-	}
-	fmt.Fprintf(w, "Or update it from the dashboard: %s/orgs/%s/clusters/new\n", app.Portal().DashboardURL(), org)
 	fmt.Fprintln(w, "After the update, run this command again.")
 	return nil, ExitCode(1)
 }

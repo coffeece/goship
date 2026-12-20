@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -206,4 +207,52 @@ func AccountUpdateSteps(provider, account string, u *portal.AccountUpdate) []str
 		return []string{fmt.Sprintf("Replace its token with one that allows it: goship cloud connect %s --account %q", provider, account)}
 	}
 	return nil
+}
+
+// ManagedRemoval is what removing a managed cluster does, to put in a
+// question or a refusal: "deletes it in your Google Cloud account, with its
+// load balancer and disks".
+func ManagedRemoval(c *portal.Cluster) string {
+	return "deletes it in your " + ProviderName(ClusterProvider(c)) + " account, with its load balancer and disks"
+}
+
+// ErrKubernetesNotOffered is a GoShip without the Kubernetes options route.
+var ErrKubernetesNotOffered = errors.New("this GoShip does not offer Kubernetes clusters yet")
+
+// KubernetesOptions reads whether an account can have a Kubernetes cluster
+// the provider runs, in region when one is given. A GoShip that does not know
+// the route would read a create as a machine's, so a create asks it first.
+// Not ready is an answer, for the caller to say how to update the
+// connection; ready with no version GoShip supports is refused with the
+// API's sentence.
+func KubernetesOptions(ctx context.Context, client *portal.Client, org, accountID, region string) (*portal.KubernetesOptions, error) {
+	o, err := client.KubernetesOptions(ctx, org, accountID, region)
+	if portal.IsNotFound(err) {
+		return nil, ErrKubernetesNotOffered
+	}
+	if err != nil {
+		return nil, err
+	}
+	if o.Ready && o.Version == "" && o.Message != "" {
+		return nil, KubernetesRefusal(o.Message)
+	}
+	return o, nil
+}
+
+// KubernetesRefusal is the API's sentence for an account that is ready but
+// offers no Kubernetes version GoShip supports.
+type KubernetesRefusal string
+
+func (r KubernetesRefusal) Error() string { return string(r) }
+
+// KubernetesUpdateLines say how to give an account that is not ready what a
+// Kubernetes cluster needs: the API's sentence, the steps for its update and
+// the dashboard page that does the same.
+func KubernetesUpdateLines(account *portal.CloudAccount, o *portal.KubernetesOptions, dashboard, org string) []string {
+	first := o.Message
+	if first == "" {
+		first = "The " + account.Label + " connection does not allow Kubernetes clusters yet."
+	}
+	lines := append([]string{first}, AccountUpdateSteps(account.Provider, account.Label, o.Update)...)
+	return append(lines, "Or update it from the dashboard: "+dashboard+"/orgs/"+org+"/clusters/new")
 }

@@ -442,7 +442,11 @@ should be given `environment` explicitly. `goship_create_cluster` with
 is one command to run on it, and nothing asks for a key or a password.
 `goship_retry_cluster` tries a failed installation again from the stage that
 failed, and `goship_new_cluster_command` gives a new command (the previous one
-stops working).
+stops working). `goship_create_cluster` with `kubernetes: true` creates a
+Kubernetes cluster the provider runs in a connected Google Cloud account
+(`goship_list_kubernetes_options` lists its zones and machine types), and
+`goship_scale_cluster` changes its nodes; `goship_delete_cluster` removes one
+only with `destroy_server: true`, since that deletes it in your account.
 
 If the server does not connect, check that `goship version` works in the shell
 the client was started from. "not logged in" means `goship login` has not been

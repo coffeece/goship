@@ -157,6 +157,9 @@ func TestEveryToolIsPrefixedAndAnnotated(t *testing.T) {
 		if strings.Contains(strings.ToLower(tl.Description), "tsuru") {
 			t.Errorf("%s names the engine", tl.Name)
 		}
+		if kubernetesNodes[tl.Name] {
+			continue
+		}
 		if node.MatchString(tl.Name) || node.MatchString(tl.Description) || node.MatchString(string(schema(t, tl))) {
 			t.Errorf("%s still speaks of nodes: %s", tl.Name, tl.Description)
 		}
@@ -165,6 +168,14 @@ func TestEveryToolIsPrefixedAndAnnotated(t *testing.T) {
 
 // node is the word clusters replaced; nodejs is a platform.
 var node = regexp.MustCompile(`(?i)\bnodes?\b|_nodes?\b`)
+
+// kubernetesNodes are the tools that speak of the nodes of a Kubernetes
+// cluster the provider runs, which are not what clusters replaced.
+var kubernetesNodes = map[string]bool{
+	"goship_create_cluster":          true,
+	"goship_scale_cluster":           true,
+	"goship_list_kubernetes_options": true,
+}
 
 func schema(t *testing.T, tl *mcp.Tool) []byte {
 	t.Helper()
@@ -210,19 +221,21 @@ func toolsByName(t *testing.T, o Options) map[string]*mcp.Tool {
 func TestEnvironmentAndClusterToolsAreRegistered(t *testing.T) {
 	all := toolsByName(t, Options{Deploy: true})
 	for name, k := range map[string]kind{
-		"goship_list_environments":   read,
-		"goship_create_environment":  write,
-		"goship_delete_environment":  destructive,
-		"goship_enable_environment":  write,
-		"goship_disable_environment": write,
-		"goship_list_clusters":       read,
-		"goship_get_cluster":         read,
-		"goship_list_cluster_sizes":  read,
-		"goship_create_cluster":      write,
-		"goship_retry_cluster":       write,
-		"goship_new_cluster_command": write,
-		"goship_resize_cluster":      destructive,
-		"goship_delete_cluster":      destructive,
+		"goship_list_environments":       read,
+		"goship_create_environment":      write,
+		"goship_delete_environment":      destructive,
+		"goship_enable_environment":      write,
+		"goship_disable_environment":     write,
+		"goship_list_clusters":           read,
+		"goship_get_cluster":             read,
+		"goship_list_cluster_sizes":      read,
+		"goship_create_cluster":          write,
+		"goship_retry_cluster":           write,
+		"goship_new_cluster_command":     write,
+		"goship_resize_cluster":          destructive,
+		"goship_scale_cluster":           write,
+		"goship_delete_cluster":          destructive,
+		"goship_list_kubernetes_options": read,
 	} {
 		tl, ok := all[name]
 		if !ok {

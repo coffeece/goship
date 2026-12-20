@@ -243,9 +243,9 @@ func printManaged(w io.Writer, c *portal.Cluster) {
 func removeManaged(cmd *cobra.Command, app *App, org, ref string, c *portal.Cluster, destroy bool) error {
 	provider := deploy.ProviderName(deploy.ClusterProvider(c))
 	if app.Global.Yes && !destroy {
-		return fmt.Errorf("removing cluster %s deletes it in your %s account, with its load balancer and disks; add --destroy-server to remove it without being asked", ref, provider)
+		return fmt.Errorf("removing cluster %s %s; add --destroy-server to remove it without being asked", ref, deploy.ManagedRemoval(c))
 	}
-	if err := confirm(cmd, app.Global.Yes, "Remove cluster %q of %s? This deletes it in your %s account, with its load balancer and disks.", ref, org, provider); err != nil {
+	if err := confirm(cmd, app.Global.Yes, "Remove cluster %q of %s? This %s.", ref, org, deploy.ManagedRemoval(c)); err != nil {
 		return err
 	}
 	if err := app.Portal().DeleteCluster(cmd.Context(), org, c.ID, true); err != nil {
