@@ -36,11 +36,21 @@ var stepTitles = map[string]string{
 	"testing_ports":    "Testing the connection",
 	"registering":      "Registering with GoShip",
 	"measuring":        "Measuring capacity",
+
+	// A Kubernetes cluster the provider runs: its installation, then a scale.
+	"creating_cluster":    "Creating the cluster",
+	"connecting":          "Connecting to the cluster",
+	"installing_platform": "Installing GoShip's services",
+	"waiting_address":     "Waiting for the public address",
+	"changing_nodes":      "Changing the nodes",
+	"waiting_cluster":     "Waiting for the cluster",
 }
 
-// clusterStages are the stages a cluster's installation can show.
+// clusterStages are the stages a cluster's installation or scale can show.
 var clusterStages = []string{"creating_machine", "waiting_ssh", "waiting_server", "checking_server",
-	"installing_k3s", "installing_build", "testing_ports", "registering", "measuring"}
+	"creating_cluster", "connecting", "installing_platform", "waiting_address",
+	"installing_k3s", "installing_build", "testing_ports", "registering", "measuring",
+	"changing_nodes", "waiting_cluster"}
 
 // minTitleWidth is the columns a step's title takes in a live row.
 const minTitleWidth = 12

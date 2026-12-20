@@ -56,9 +56,9 @@ var runSetup = func(ctx context.Context, command string, stdout, stderr io.Write
 	return c.Run()
 }
 
-// gcpProjectID is Google's own rule for a project id. It is checked because
-// --gcp-project is appended to a shell command.
-var gcpProjectID = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+// gcpProjectID is checked because --gcp-project is appended to a shell
+// command.
+var gcpProjectID = deploy.GCPProjectID
 
 // gcpSetupCommand is the one shape of setup command the CLI will pipe into
 // bash; anything else from the API is refused unrun.

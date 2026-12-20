@@ -65,6 +65,56 @@ type AWSSetup struct {
 	OneClick        bool   `json:"one_click"`
 }
 
+// KubernetesOptions is what an account can be offered for a Kubernetes
+// cluster the provider runs. Ready false carries Update, how to give the
+// connection what it lacks; the rest comes only when it is ready, Sizes,
+// Version and Costs only for a region asked for.
+type KubernetesOptions struct {
+	Ready   bool             `json:"ready"`
+	Update  *AccountUpdate   `json:"update,omitempty"`
+	Regions []CloudRegion    `json:"regions,omitempty"`
+	Sizes   []KubernetesSize `json:"sizes,omitempty"`
+	Version string           `json:"version,omitempty"`
+	Costs   []KubernetesCost `json:"costs,omitempty"`
+	Message string           `json:"message,omitempty"`
+}
+
+// KubernetesSize is a node's machine type; it carries no GoShip band.
+type KubernetesSize struct {
+	CloudSize
+	Label string `json:"label"`
+}
+
+// KubernetesCost is a fixed cost the provider bills the account for the
+// cluster itself.
+type KubernetesCost struct {
+	Label    string   `json:"label"`
+	Monthly  *float64 `json:"monthly"`
+	Currency string   `json:"currency"`
+	Note     string   `json:"note,omitempty"`
+	URL      string   `json:"url,omitempty"`
+}
+
+// AccountUpdate is how a connection is given what a feature needs: Method
+// names the way (google_oauth, gcp_command, aws_stack, aws_keys,
+// digitalocean_oauth, api_key), with what that way needs.
+type AccountUpdate struct {
+	Method       string `json:"method"`
+	TemplateURL  string `json:"template_url,omitempty"`
+	StackRegion  string `json:"stack_region,omitempty"`
+	ProjectID    string `json:"project_id,omitempty"`
+	CanReconnect bool   `json:"can_reconnect"`
+}
+
+func (c *Client) KubernetesOptions(ctx context.Context, org, accountID, region string) (*KubernetesOptions, error) {
+	var o KubernetesOptions
+	path := cloudAccountsPath(org) + "/" + esc(accountID) + "/kubernetes"
+	if region != "" {
+		path += "?" + url.Values{"region": {region}}.Encode()
+	}
+	return &o, c.get(ctx, path, &o)
+}
+
 func (c *Client) CloudProviders(ctx context.Context) ([]CloudProvider, error) {
 	var providers []CloudProvider
 	return providers, c.get(ctx, "/cloud/providers", &providers)

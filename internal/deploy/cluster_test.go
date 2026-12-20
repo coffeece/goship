@@ -51,3 +51,42 @@ func TestResolveCluster(t *testing.T) {
 		t.Errorf("an unknown ref should say how to list them, got %v", err)
 	}
 }
+
+func TestClusterHealth(t *testing.T) {
+	for code, want := range map[string]string{
+		"":                  "",
+		"lost_access":       "GoShip lost access to this cluster: reconnect the Google Cloud account in Settings, Cloud accounts.",
+		"unreachable":       "GoShip cannot reach this cluster right now.",
+		"provider_updating": "Google Cloud is updating this cluster; GoShip cannot reach it until the update ends.",
+		"gone_at_provider":  "This cluster no longer exists at Google Cloud; remove it from GoShip.",
+		"kubernetes_newer":  "This cluster runs Kubernetes 1.40.1-gke.1, newer than GoShip has tested.",
+		"kubernetes_older":  "This cluster runs Kubernetes 1.40.1-gke.1, older than GoShip supports.",
+		"something_new":     "something_new",
+	} {
+		c := &portal.Cluster{Type: "managed", CloudProvider: "gcp", KubernetesVersion: "1.40.1-gke.1", HealthCode: code}
+		if got := ClusterHealth(c); got != want {
+			t.Errorf("%q: %q, want %q", code, got, want)
+		}
+	}
+	// A provider this CLI does not name still reads as a sentence.
+	c := &portal.Cluster{Type: "managed", CloudProvider: "elsewhere", HealthCode: "provider_updating"}
+	if got := ClusterHealth(c); got != "Cloud provider is updating this cluster; GoShip cannot reach it until the update ends." {
+		t.Errorf("unknown provider: %q", got)
+	}
+}
+
+func TestClusterNodes(t *testing.T) {
+	for _, tc := range []struct {
+		c    portal.Cluster
+		want string
+	}{
+		{portal.Cluster{Status: "active", NodeCount: 2, NodeMin: 2, NodeMax: 4, NodesReady: 2}, "2 of 2 ready, scales to 4"},
+		{portal.Cluster{Status: "active", NodeCount: 3, NodeMin: 3, NodeMax: 3}, "3"},
+		{portal.Cluster{Status: "creating", NodeMin: 2, NodeMax: 2}, "2 requested"},
+		{portal.Cluster{Status: "error", FailureCode: "removal_failed", NodeCount: 2, NodeMin: 2, NodeMax: 2, NodesReady: 1}, "1 of 2 ready"},
+	} {
+		if got := ClusterNodes(&tc.c); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.c, got, tc.want)
+		}
+	}
+}

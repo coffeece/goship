@@ -3,6 +3,8 @@ package deploy
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/coffeece/goship/internal/portal"
@@ -12,14 +14,24 @@ import (
 // use: its own or a shared one. An id always wins; a name must be unique
 // among them, and two clusters of that name are refused, naming both.
 func ResolveCluster(ctx context.Context, client *portal.Client, org, ref string) (string, error) {
-	clusters, err := client.Clusters(ctx, org)
+	c, err := FindCluster(ctx, client, org, ref)
 	if err != nil {
 		return "", err
 	}
+	return c.ID, nil
+}
+
+// FindCluster is ResolveCluster's match as the list gave it: its type and
+// provider, without a second read.
+func FindCluster(ctx context.Context, client *portal.Client, org, ref string) (*portal.Cluster, error) {
+	clusters, err := client.Clusters(ctx, org)
+	if err != nil {
+		return nil, err
+	}
 	var named []portal.Cluster
-	for _, c := range clusters {
+	for i, c := range clusters {
 		if c.ID == ref {
-			return c.ID, nil
+			return &clusters[i], nil
 		}
 		if c.Name == ref {
 			named = append(named, c)
@@ -27,9 +39,9 @@ func ResolveCluster(ctx context.Context, client *portal.Client, org, ref string)
 	}
 	switch len(named) {
 	case 1:
-		return named[0].ID, nil
+		return &named[0], nil
 	case 0:
-		return "", fmt.Errorf("no cluster %q in org %q; `goship clusters` (goship_list_clusters) lists them", ref, org)
+		return nil, fmt.Errorf("no cluster %q in org %q; `goship clusters` (goship_list_clusters) lists them", ref, org)
 	}
 	ids := make([]string, len(named))
 	for i, c := range named {
@@ -38,5 +50,160 @@ func ResolveCluster(ctx context.Context, client *portal.Client, org, ref string)
 			ids[i] += " (shared)"
 		}
 	}
-	return "", fmt.Errorf("more than one cluster named %q in org %q: %s; pass the id", ref, org, strings.Join(ids, ", "))
+	return nil, fmt.Errorf("more than one cluster named %q in org %q: %s; pass the id", ref, org, strings.Join(ids, ", "))
+}
+
+// ClusterTypeManaged is the wire type of a Kubernetes cluster the cloud
+// provider runs in the customer's account; "kubernetes" is one the customer
+// connected.
+const ClusterTypeManaged = "managed"
+
+// IsManaged says the cluster is a Kubernetes cluster the provider runs.
+func IsManaged(c *portal.Cluster) bool { return c.Type == ClusterTypeManaged }
+
+var providerNames = map[string]string{
+	"gcp":          "Google Cloud",
+	"aws":          "AWS",
+	"digitalocean": "DigitalOcean",
+	"hetzner":      "Hetzner Cloud",
+	"latitude":     "Latitude.sh",
+	"vultr":        "Vultr",
+}
+
+// ProviderName is a cloud provider's name in a sentence: "Google Cloud" for
+// gcp, "cloud provider" for one this CLI does not know.
+func ProviderName(slug string) string {
+	if name, ok := providerNames[slug]; ok {
+		return name
+	}
+	return "cloud provider"
+}
+
+// ClusterProvider is the slug of the provider a cluster runs at, from the
+// cluster or else its account; "" when neither says.
+func ClusterProvider(c *portal.Cluster) string {
+	if c.CloudProvider == "" && c.CloudAccount != nil {
+		return c.CloudAccount.Provider
+	}
+	return c.CloudProvider
+}
+
+// ClusterTypeLabel is a cluster's TYPE cell: a managed cluster reads as
+// "kubernetes (<provider>)", or "managed" when the answer names no provider;
+// every other type is its wire value.
+func ClusterTypeLabel(c *portal.Cluster) string {
+	if !IsManaged(c) {
+		return c.Type
+	}
+	if p := ClusterProvider(c); p != "" {
+		return "kubernetes (" + p + ")"
+	}
+	return c.Type
+}
+
+// ClusterNodes is a managed cluster's nodes in words: "2 of 2 ready, scales
+// to 4", "2 requested" while it is being made, or the count alone when the
+// ready nodes were not read.
+func ClusterNodes(c *portal.Cluster) string {
+	count := c.NodeCount
+	if count == 0 {
+		count = c.NodeMin
+	}
+	line := strconv.Itoa(count)
+	switch {
+	case clusterInstalling(c):
+		line += " requested"
+	case c.NodesReady > 0:
+		line = fmt.Sprintf("%d of %d ready", c.NodesReady, count)
+	}
+	if c.NodeMax > c.NodeMin {
+		line += fmt.Sprintf(", scales to %d", c.NodeMax)
+	}
+	return line
+}
+
+// clusterInstalling is a cluster not up yet, or whose installation failed:
+// its count is the one asked for. A failed removal is a cluster that ran.
+func clusterInstalling(c *portal.Cluster) bool {
+	switch c.Status {
+	case "creating", "provisioning", "pending":
+		return true
+	case "error":
+		return c.FailureCode != "removal_failed"
+	}
+	return false
+}
+
+// ClusterHealth is the sentence for a managed cluster's health_code, "" when
+// there is none; a code this CLI does not know is given as it is.
+func ClusterHealth(c *portal.Cluster) string {
+	p := ProviderName(ClusterProvider(c))
+	version := "a version"
+	if c.KubernetesVersion != "" {
+		version = c.KubernetesVersion
+	}
+	switch c.HealthCode {
+	case "":
+		return ""
+	case "lost_access":
+		return "GoShip lost access to this cluster: reconnect the " + p + " account in Settings, Cloud accounts."
+	case "unreachable":
+		return "GoShip cannot reach this cluster right now."
+	case "provider_updating":
+		return capitalize(p) + " is updating this cluster; GoShip cannot reach it until the update ends."
+	case "gone_at_provider":
+		return "This cluster no longer exists at " + p + "; remove it from GoShip."
+	case "kubernetes_newer":
+		return "This cluster runs Kubernetes " + version + ", newer than GoShip has tested."
+	case "kubernetes_older":
+		return "This cluster runs Kubernetes " + version + ", older than GoShip supports."
+	}
+	return c.HealthCode
+}
+
+func capitalize(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// GCPProjectID is Google's own rule for a project id, checked before one is
+// put in a command line.
+var GCPProjectID = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+
+// AccountUpdateSteps are the lines that say how to give a cloud account's
+// connection what a feature needs, the update the API answered with;
+// account is the connection's label.
+func AccountUpdateSteps(provider, account string, u *portal.AccountUpdate) []string {
+	if u == nil {
+		return nil
+	}
+	if !u.CanReconnect {
+		return []string{"Ask an organization owner to update the " + account + " connection."}
+	}
+	switch u.Method {
+	case "google_oauth", "gcp_command":
+		command := "goship cloud connect gcp"
+		if GCPProjectID.MatchString(u.ProjectID) {
+			command += " --gcp-project " + u.ProjectID
+		}
+		return []string{"Run GoShip's setup for the project again: " + command, "The role covers every cluster of the project."}
+	case "aws_stack":
+		steps := []string{"In the GoShip stack in AWS: Update, Replace current template, Amazon S3 URL, paste the template link, then Next, Next and Submit."}
+		if u.StackRegion != "" {
+			steps = append(steps, "The stack: https://"+u.StackRegion+".console.aws.amazon.com/cloudformation/home?region="+u.StackRegion+"#/stacks?filteringText=GoShip")
+		}
+		if u.TemplateURL != "" {
+			steps = append(steps, "The template link: "+u.TemplateURL)
+		}
+		return steps
+	case "aws_keys":
+		return []string{"Connect access keys that allow it: goship cloud connect aws --access-keys-stdin"}
+	case "digitalocean_oauth":
+		return []string{"Connect the account again: goship cloud connect digitalocean"}
+	case "api_key":
+		return []string{fmt.Sprintf("Replace its token with one that allows it: goship cloud connect %s --account %q", provider, account)}
+	}
+	return nil
 }

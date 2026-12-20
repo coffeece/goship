@@ -270,6 +270,15 @@ func TestEndpoints(t *testing.T) {
 			return err
 		}},
 		{"delete cluster", "DELETE", "/api/v1/orgs/acme/clusters/c1", `{"destroy_server":true}`, func(ctx context.Context, c *Client) error { return c.DeleteCluster(ctx, "acme", "c1", true) }},
+		{"scale cluster", "POST", "/api/v1/orgs/acme/clusters/c%201/scale", `{"nodes":3}`, func(ctx context.Context, c *Client) error {
+			n := 3
+			_, err := c.ScaleCluster(ctx, "acme", "c 1", ScaleClusterRequest{Nodes: &n})
+			return err
+		}},
+		{"kubernetes options", "GET", "/api/v1/orgs/acme/cloud-accounts/acc%201/kubernetes?region=southamerica-east1-a", "", func(ctx context.Context, c *Client) error {
+			_, err := c.KubernetesOptions(ctx, "acme", "acc 1", "southamerica-east1-a")
+			return err
+		}},
 
 		{"cloud providers", "GET", "/api/v1/cloud/providers", "", func(ctx context.Context, c *Client) error { _, err := c.CloudProviders(ctx); return err }},
 		{"cloud accounts", "GET", "/api/v1/orgs/acme/cloud-accounts", "", func(ctx context.Context, c *Client) error {
