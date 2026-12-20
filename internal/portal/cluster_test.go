@@ -222,3 +222,13 @@ func TestClusterDecodesAManagedCluster(t *testing.T) {
 		t.Errorf("cluster = %+v", cl)
 	}
 }
+
+func TestClusterBandsDecodesTheCatalogue(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`[{"slug":"node-4vcpu","display_name":"Small","max_vcpu":4,"price_cents":9900,"currency":"BRL"}]`)) //nolint:errcheck
+	})
+	bands, err := c.ClusterBands(context.Background())
+	if err != nil || len(bands) != 1 || bands[0] != (ClusterBand{Slug: "node-4vcpu", DisplayName: "Small", MaxVCPU: 4, PriceCents: 9900, Currency: "BRL"}) {
+		t.Errorf("bands = %+v, %v", bands, err)
+	}
+}

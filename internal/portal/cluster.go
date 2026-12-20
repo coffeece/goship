@@ -216,3 +216,20 @@ func (c *Client) ResizeCluster(ctx context.Context, org, id, size string) (*Clus
 	var cl Cluster
 	return &cl, c.post(ctx, clustersPath(org, "/"+esc(id)+"/resize"), map[string]string{"size": size}, &cl)
 }
+
+// ClusterBand is one band of what GoShip charges for an organization's own
+// cluster: a total of up to MaxVCPU vCPUs, 0 for no ceiling. The list holds
+// active bands only.
+type ClusterBand struct {
+	Slug        string `json:"slug"`
+	DisplayName string `json:"display_name"`
+	MaxVCPU     int    `json:"max_vcpu"`
+	PriceCents  int    `json:"price_cents"`
+	Currency    string `json:"currency"`
+}
+
+// ClusterBands is the public band catalogue.
+func (c *Client) ClusterBands(ctx context.Context) ([]ClusterBand, error) {
+	var bands []ClusterBand
+	return bands, c.get(ctx, "/cluster-bands", &bands)
+}

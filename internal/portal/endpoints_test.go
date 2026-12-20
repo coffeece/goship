@@ -280,6 +280,7 @@ func TestEndpoints(t *testing.T) {
 			return err
 		}},
 
+		{"cluster bands", "GET", "/api/v1/cluster-bands", "", func(ctx context.Context, c *Client) error { _, err := c.ClusterBands(ctx); return err }},
 		{"cloud providers", "GET", "/api/v1/cloud/providers", "", func(ctx context.Context, c *Client) error { _, err := c.CloudProviders(ctx); return err }},
 		{"cloud accounts", "GET", "/api/v1/orgs/acme/cloud-accounts", "", func(ctx context.Context, c *Client) error {
 			_, err := c.CloudAccounts(ctx, "acme")
