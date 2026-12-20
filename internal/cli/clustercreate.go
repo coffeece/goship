@@ -66,7 +66,10 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 			"a zone, such as southamerica-east1-a; `goship cloud kubernetes <account>`\n" +
 			"lists the zones and, with --region <zone>, the machine types. All four are\n" +
 			"required, nothing is asked for, and the provider bills the cluster to your\n" +
-			"account. When the account's connection does not allow Kubernetes clusters\n" +
+			"account. Before creating it, the command says GoShip's monthly band for the\n" +
+			"nodes' total vCPUs and the band --max-nodes can reach; GoShip bills the\n" +
+			"highest band a cluster reaches in a billing period, even after it shrinks.\n" +
+			"When the account's connection does not allow Kubernetes clusters\n" +
 			"yet, the command says how to update it and creates nothing.\n\n" +
 			"A cluster belongs to the organization: an environment runs on it once\n" +
 			"`goship environment create --cluster` names it. --environment points\n" +
@@ -110,6 +113,12 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 						return err
 					}
 					req.Kind, req.Region, req.Size, req.Nodes, req.MaxNodes = "kubernetes", region, size, nodes, maxNodes
+					// What GoShip charges is said before anything is created; an
+					// unknown price is said too, and does not stop the create.
+					if app.Global.Output != render.JSON {
+						q := deploy.QuoteKubernetesBand(cmd.Context(), app.Portal(), opts, size, nodes, maxNodes)
+						fmt.Fprintln(cmd.OutOrStdout(), printable(q.Summary))
+					}
 					where = fmt.Sprintf("%s (%s, %s, %s of %s", printable(account.Label), kubernetesName(opts.Version), region, plural(nodes, "node"), size)
 					if maxNodes > nodes {
 						where += fmt.Sprintf(", scales to %d", maxNodes)

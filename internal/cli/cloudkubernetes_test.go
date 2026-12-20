@@ -25,6 +25,8 @@ func optionsAPI(t *testing.T, options func(w http.ResponseWriter), asked *[]stri
 		case "/api/v1/orgs/acme/cloud-accounts/acc-1/kubernetes":
 			*asked = append(*asked, r.URL.Query().Get("region"))
 			options(w)
+		case "/api/v1/cluster-bands":
+			answerBands(w)
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
@@ -119,5 +121,46 @@ func TestClusterCreateHelpPointsAtTheKubernetesOptions(t *testing.T) {
 	}
 	if !strings.Contains(out, "goship cloud kubernetes") {
 		t.Errorf("help does not point at goship cloud kubernetes:\n%s", out)
+	}
+}
+
+func TestCloudKubernetesPricesGoShipsBand(t *testing.T) {
+	var asked []string
+	optionsAPI(t, func(w http.ResponseWriter) { w.Write([]byte(kubernetesOptionsWithZone)) }, &asked) //nolint:errcheck
+	out, err := run(t, "", "cloud", "kubernetes", "acme-gcp", "--region", "southamerica-east1-a", "--size", "e2-standard-2", "--nodes", "2", "--max-nodes", "4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "GoShip: Small, R$ 99,00/mo for 4 vCPUs (2 nodes); with 4 nodes it can reach Medium, R$ 199,00/mo for 8 vCPUs. GoShip bills the highest band the cluster reaches in a billing period, even after it shrinks.\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("missing the band line:\n%s", out)
+	}
+	out, err = run(t, "", "cloud", "kubernetes", "acme-gcp", "--region", "southamerica-east1-a", "--size", "e2-standard-2", "--nodes", "2", "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Version    string `json:"version"`
+		GoShipBand struct {
+			At struct {
+				Name string `json:"name"`
+			} `json:"at"`
+		} `json:"goship_band"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil || got.Version == "" || got.GoShipBand.At.Name != "Small" {
+		t.Errorf("json %v: %s", err, out)
+	}
+
+	for _, args := range [][]string{
+		{"--size", "e2-standard-2", "--nodes", "2"},
+		{"--region", "z", "--nodes", "2"},
+		{"--region", "z", "--size", "e2-standard-2"},
+		{"--region", "z", "--max-nodes", "3"},
+	} {
+		asked = nil
+		_, err := run(t, "", append([]string{"cloud", "kubernetes", "acme-gcp"}, args...)...)
+		if err == nil || !strings.Contains(err.Error(), "GoShip's price needs --region, --size and --nodes") || len(asked) != 0 {
+			t.Errorf("%v: err = %v, asked %v", args, err, asked)
+		}
 	}
 }

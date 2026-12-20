@@ -3,6 +3,7 @@ package mcptools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -595,6 +596,13 @@ func kubernetesAPI(t *testing.T, options func(w http.ResponseWriter, r *http.Req
 			w.Write([]byte(gcpAccounts)) //nolint:errcheck
 		case "GET /api/v1/orgs/acme/cloud-accounts/acc-gcp/kubernetes":
 			options(w, r)
+		case "GET /api/v1/cluster-bands":
+			if bandsAnswer == "" {
+				w.WriteHeader(http.StatusInternalServerError)
+				w.Write([]byte(`{"error":"bands are unavailable"}`)) //nolint:errcheck
+				return
+			}
+			w.Write([]byte(bandsAnswer)) //nolint:errcheck
 		case "GET /api/v1/orgs/acme/clusters":
 			w.Write([]byte(`[` + managedRead + `,{"id":"c-home","name":"vulcan","type":"vps","status":"active"}]`)) //nolint:errcheck
 		case "GET /api/v1/orgs/acme/clusters/c-k8s":
@@ -1010,5 +1018,67 @@ func TestKubernetesToolsComposeCleanLines(t *testing.T) {
 			t.Errorf("%s health %q", tc.tool, h)
 		}
 		clean(tc.tool+" health", h)
+	}
+}
+
+// bandsAnswer is what the test API's band catalogue answers; "" is a failure.
+var bandsAnswer = `[{"slug":"node-xl","display_name":"Large","max_vcpu":0,"price_cents":39900,"currency":"BRL"},` +
+	`{"slug":"node-4vcpu","display_name":"Small","max_vcpu":4,"price_cents":9900,"currency":"BRL"},` +
+	`{"slug":"node-8vcpu","display_name":"Medium","max_vcpu":8,"price_cents":19900,"currency":"BRL"}]`
+
+// With a zone, a machine type and nodes, the options carry GoShip's band, and
+// with more nodes allowed the band the cluster can reach; a band that cannot
+// be read is said, not guessed, and the options still answer.
+func TestListKubernetesOptionsGivesGoShipsBand(t *testing.T) {
+	var calls []string
+	cs := session(t, fakeClients{url: kubernetesAPI(t, readyOptions, &calls), token: "tok", org: "acme"}, Options{})
+	args := map[string]any{"cloud_account": "acme-gcp", "region": "southamerica-east1-a", "size": "e2-standard-2", "nodes": 2, "max_nodes": 4}
+	res := call(t, cs, "goship_list_kubernetes_options", args)
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	got := structured(t, res)
+	band, _ := got["goship_band"].(map[string]any)
+	at, _ := band["at"].(map[string]any)
+	upTo, _ := band["up_to"].(map[string]any)
+	if at["name"] != "Small" || at["price_cents"] != float64(9900) || at["currency"] != "BRL" || at["vcpu"] != float64(4) ||
+		upTo["name"] != "Medium" || upTo["vcpu"] != float64(8) || !strings.Contains(fmt.Sprint(band["summary"]), "highest band") {
+		t.Errorf("goship_band %v", band)
+	}
+	if got["version"] != "1.36.4-gke.200" {
+		t.Errorf("options lost: %v", got)
+	}
+
+	res = call(t, cs, "goship_list_kubernetes_options", map[string]any{"cloud_account": "acme-gcp", "region": "southamerica-east1-a"})
+	if _, ok := structured(t, res)["goship_band"]; ok || res.IsError {
+		t.Errorf("a band without a machine type and nodes: %s", text(res))
+	}
+
+	saved := bandsAnswer
+	bandsAnswer = ""
+	t.Cleanup(func() { bandsAnswer = saved })
+	res = call(t, cs, "goship_list_kubernetes_options", args)
+	if res.IsError {
+		t.Fatalf("a band read failure failed the options: %s", text(res))
+	}
+	band, _ = structured(t, res)["goship_band"].(map[string]any)
+	if band["error"] != "GoShip's price could not be read: bands are unavailable." || band["at"] != nil {
+		t.Errorf("goship_band %v", band)
+	}
+
+	calls = nil
+	for _, a := range []map[string]any{
+		{"cloud_account": "acme-gcp", "size": "e2-standard-2", "nodes": 2},
+		{"cloud_account": "acme-gcp", "region": "z", "nodes": 2},
+		{"cloud_account": "acme-gcp", "region": "z", "size": "e2-standard-2"},
+		{"cloud_account": "acme-gcp", "region": "z", "max_nodes": 3},
+	} {
+		res := call(t, cs, "goship_list_kubernetes_options", a)
+		if !res.IsError || !strings.Contains(text(res), "GoShip's price needs region, size and nodes") {
+			t.Errorf("%v: isError=%v %q", a, res.IsError, text(res))
+		}
+	}
+	if len(calls) != 0 {
+		t.Errorf("calls %v", calls)
 	}
 }

@@ -167,14 +167,22 @@ for now). Offer one machine by default; offer Kubernetes when the person needs
 several machines, or wants the provider to keep them updated, and say it costs
 more at the provider (the cluster itself, its load balancer and its disks on
 top of the machines). The provider bills all of it to the customer's account
-directly; GoShip's monthly band follows the nodes' total vCPUs, so a cluster
-that grows pays the higher band for that time. Name both before creating it
-and link the provider's prices, never a guessed figure.
+directly; GoShip charges a monthly band that follows the nodes' total vCPUs,
+and bills the highest band the cluster reached in the billing period, even
+after it shrinks. With `max_nodes` the cluster can reach the band of
+`max_nodes` × the machine type's vCPUs by itself.
 `goship_list_kubernetes_options` with the account lists the zones; called again
 with `region` set to one, it lists the machine types with the provider's
-prices, the Kubernetes version and the provider's fixed `costs` (CLI `goship
-cloud kubernetes <account> [--region <zone>]`). It is rate
-limited: once per choice, never in a loop. Then `goship_create_cluster` with
+prices, the Kubernetes version and the provider's fixed `costs`; with `size`,
+`nodes` and `max_nodes` too, `goship_band` is GoShip's price (`at` for `nodes`,
+`up_to` for what `max_nodes` can reach, `summary` the line to say) (CLI `goship
+cloud kubernetes <account> --region <zone> --size <type> --nodes <n>
+[--max-nodes <m>]`). It is rate limited: once per choice, never in a loop.
+Before creating, name both prices: what the provider bills (the machine type's
+price × `nodes` plus the `costs` lines, linking the provider's pages) and
+GoShip's band from `goship_band`, with the band `max_nodes` can reach and that
+the highest band reached holds for the billing period. When `goship_band` has
+`error`, say GoShip's price could not be read; never guess a figure. Then `goship_create_cluster` with
 `cloud_account`, `kubernetes: true`, `region` (a zone, such as
 `southamerica-east1-a`, not a region), `size` (the nodes' machine type) and
 `nodes`; `max_nodes` lets it add nodes up to that many (left out, the count is
@@ -197,7 +205,10 @@ disks (`gcp-disk` in the environment's `volume_plans`), never a local disk.
 `goship_scale_cluster` changes `nodes`, `max_nodes` (`0` fixes the count) or
 `size`; only what is given changes. It is destructive: confirm every call with
 the person, saying what it does (a new `size` replaces the nodes and restarts
-the apps once; fewer nodes moves the apps that ran on the removed ones). Follow it with `goship_get_cluster`
+the apps once; fewer nodes moves the apps that ran on the removed ones) and
+what it costs: read `goship_list_kubernetes_options` with the new `size`,
+`nodes` and `max_nodes` first, since more vCPUs can move the cluster to a
+higher band, kept for the rest of the billing period. Follow it with `goship_get_cluster`
 (`changing_nodes`, `waiting_cluster`, `measuring`); it failed when the cluster
 is `active` again with `resize_message`. `goship_resize_cluster` is for a
 machine only, and a machine is never scaled.
@@ -472,7 +483,9 @@ rotate).
 - Clusters, only when the user asks (creating one is billed monthly: name the
   size and price and confirm first; for a server the user already has, say the
   price follows the server's size and shows on the cluster's dashboard page
-  once it has reported, never a guessed figure). `goship_create_cluster` takes one of
+  once it has reported, never a guessed figure; for a Kubernetes cluster, the
+  provider's price and GoShip's band from `goship_list_kubernetes_options`).
+  `goship_create_cluster` takes one of
   three ways in: `server: true` adds a server the user already has (see "A
   server the person already has" above); `cloud_account` with
   `region` and `size` provisions a machine on a connected cloud account

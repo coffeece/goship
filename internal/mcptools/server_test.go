@@ -178,7 +178,7 @@ var kubernetesNodes = map[string]bool{
 var kubernetesNodePhrases = strings.NewReplacer(
 	`"nodes":`, "", "max_nodes", "", "changing_nodes", "",
 	"Change the nodes of a Kubernetes cluster", "", "nodes is how many", "", "how many nodes", "",
-	"kubernetes: true and nodes", "", "region, size and nodes", "", "keeps nodes fixed", "",
+	"kubernetes: true and nodes", "", "region, size and nodes", "", "size and nodes", "", "region and nodes", "", "keeps nodes fixed", "",
 	"add nodes up to this many", "", "add nodes up to that many", "",
 	"the nodes' machine type", "", "its nodes' total vCPUs", "",
 	"the nodes are replaced", "", "replaces the nodes", "", "nodes are added or removed", "", "removing nodes moves", "",

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/coffeece/goship/internal/deploy"
@@ -17,21 +18,39 @@ type kubernetesSizeRow struct {
 	Provider string `table:"PROVIDER"`
 }
 
+// kubernetesOptionsAnswer is the options with GoShip's band, for --json.
+type kubernetesOptionsAnswer struct {
+	*portal.KubernetesOptions
+	GoShipBand *deploy.BandQuote `json:"goship_band,omitempty"`
+}
+
 func newCloudKubernetesCmd(app *App) *cobra.Command {
-	var region string
+	var region, size string
+	var nodes, maxNodes int
 	cmd := &cobra.Command{
-		Use:   "kubernetes <account> [--region <zone>]",
+		Use:   "kubernetes <account> [--region <zone> [--size <machine type> --nodes <n> [--max-nodes <m>]]]",
 		Short: "List the zones and machine types for a Kubernetes cluster the provider runs in a cloud account",
 		Long: "Lists what `goship cluster create --kubernetes` can use on a connected cloud\n" +
 			"account: the zones, and with --region <zone> the nodes' machine types with\n" +
 			"the provider's prices, the Kubernetes version a new cluster runs and the\n" +
-			"provider's own costs for the cluster. When the account's connection does not\n" +
-			"allow Kubernetes clusters yet, it says how to update it.",
+			"provider's own costs for the cluster. With --size and --nodes (and\n" +
+			"--max-nodes) it also says what GoShip charges a month: the band of the\n" +
+			"nodes' total vCPUs, and the band the cluster can reach. GoShip bills the\n" +
+			"highest band a cluster reaches in a billing period, even after it shrinks.\n" +
+			"When the account's connection does not allow Kubernetes clusters yet, it\n" +
+			"says how to update it.",
 		Args: cobra.ExactArgs(1),
 	}
 	cmd.Flags().StringVar(&region, "region", "", "a zone on Google Cloud, such as southamerica-east1-a: list its machine types")
+	cmd.Flags().StringVar(&size, "size", "", "with --region and --nodes: the nodes' machine type, to price GoShip's band")
+	cmd.Flags().IntVar(&nodes, "nodes", 0, "with --region and --size: how many nodes, to price GoShip's band")
+	cmd.Flags().IntVar(&maxNodes, "max-nodes", 0, "with --region, --size and --nodes: the band the cluster can reach adding nodes up to this many")
 
 	cmd.RunE = cloudRunE(app, func(cmd *cobra.Command, org string, args []string) error {
+		priced := size != "" || nodes != 0 || maxNodes != 0
+		if priced && (region == "" || size == "" || nodes < 1) {
+			return errors.New("GoShip's price needs --region, --size and --nodes")
+		}
 		account, err := deploy.ResolveCloudAccount(cmd.Context(), app.Portal(), org, args[0])
 		if err != nil {
 			return err
@@ -40,8 +59,13 @@ func newCloudKubernetesCmd(app *App) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		var quote *deploy.BandQuote
+		if priced {
+			q := deploy.QuoteKubernetesBand(cmd.Context(), app.Portal(), opts, size, nodes, maxNodes)
+			quote = &q
+		}
 		if app.Global.Output == render.JSON {
-			return app.Renderer().Render(opts)
+			return app.Renderer().Render(kubernetesOptionsAnswer{KubernetesOptions: opts, GoShipBand: quote})
 		}
 		if region == "" {
 			zones := make([]portal.CloudRegion, len(opts.Regions))
@@ -67,6 +91,9 @@ func newCloudKubernetesCmd(app *App) *cobra.Command {
 		}
 		for _, c := range opts.Costs {
 			fmt.Fprintf(out, "Provider cost: %s\n", costLine(c))
+		}
+		if quote != nil {
+			fmt.Fprintln(out, printable(quote.Summary))
 		}
 		return nil
 	})

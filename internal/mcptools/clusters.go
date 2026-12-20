@@ -120,13 +120,17 @@ type KubernetesOptionsArgs struct {
 	OrgArg
 	CloudAccount string `json:"cloud_account" jsonschema:"connected cloud account: id, label or provider (goship_list_cloud_accounts), as goship_create_cluster takes it"`
 	Region       string `json:"region,omitempty" jsonschema:"a zone on Google Cloud, such as southamerica-east1-a; omitted, only the zones are listed"`
+	Size         string `json:"size,omitempty" jsonschema:"with region and nodes: the nodes' machine type, to price GoShip's band"`
+	Nodes        int    `json:"nodes,omitempty" jsonschema:"with region and size: how many nodes, to price GoShip's band"`
+	MaxNodes     int    `json:"max_nodes,omitempty" jsonschema:"with region, size and nodes: let the cluster add nodes up to this many, to price the band it can reach"`
 }
 
 // KubernetesOptionsView is what an account offers for a Kubernetes cluster
 // the provider runs, or how its connection is updated first.
 type KubernetesOptionsView struct {
 	portal.KubernetesOptions
-	Steps []string `json:"steps,omitempty" jsonschema:"when ready is false: what the person does to update the connection, to give them as written (goship cloud connect needs their browser)"`
+	Steps      []string          `json:"steps,omitempty" jsonschema:"when ready is false: what the person does to update the connection, to give them as written (goship cloud connect needs their browser)"`
+	GoShipBand *deploy.BandQuote `json:"goship_band,omitempty" jsonschema:"when size and nodes were given: what GoShip charges a month (at: the band of nodes; up_to: the band max_nodes can reach by itself; error: why the price could not be read, never to be guessed); summary is the line to tell the person"`
 }
 
 func (r *registry) clusters() {
@@ -154,7 +158,7 @@ func (r *registry) clusters() {
 			}
 			return clusterView(cl), nil
 		})
-	orgTool(r, "goship_create_cluster", "Create a cluster an environment can run on, in one of three ways: server: true adds a server the person already has (the answer's install.command is one command to run on it, install.ports what its firewall must open; no address, key or password), cloud_account with region and size provisions a new machine on a connected cloud account (with kubernetes: true and nodes, a Kubernetes cluster the provider runs in that account instead: Google Cloud, region is a zone and size the nodes' machine type, both from goship_list_kubernetes_options; an account whose connection does not allow it yet gets the steps to update it and nothing is created), and host with ssh_key connects a machine over SSH for automation that already holds a key. Pass exactly one. Connecting a Kubernetes cluster the customer already runs is coming soon. Provisioning continues in the background; goship_get_cluster shows its stage. Clusters are billed monthly; a Kubernetes cluster's GoShip band follows its nodes' total vCPUs, and the provider bills its machines and fees to the account directly. An environment runs on it once goship_create_environment names it, or pass environments to point existing ones at it; omitted, every environment with no working cluster is pointed at it.", write,
+	orgTool(r, "goship_create_cluster", "Create a cluster an environment can run on, in one of three ways: server: true adds a server the person already has (the answer's install.command is one command to run on it, install.ports what its firewall must open; no address, key or password), cloud_account with region and size provisions a new machine on a connected cloud account (with kubernetes: true and nodes, a Kubernetes cluster the provider runs in that account instead: Google Cloud, region is a zone and size the nodes' machine type, both from goship_list_kubernetes_options; an account whose connection does not allow it yet gets the steps to update it and nothing is created), and host with ssh_key connects a machine over SSH for automation that already holds a key. Pass exactly one. Connecting a Kubernetes cluster the customer already runs is coming soon. Provisioning continues in the background; goship_get_cluster shows its stage. Clusters are billed monthly; a Kubernetes cluster's GoShip band follows its nodes' total vCPUs (goship_list_kubernetes_options with size and nodes prices it), GoShip bills the highest band the cluster reached in the billing period even after it shrinks, and the provider bills its machines and fees to the account directly. An environment runs on it once goship_create_environment names it, or pass environments to point existing ones at it; omitted, every environment with no working cluster is pointed at it.", write,
 		func(ctx context.Context, c *portal.Client, org string, in CreateClusterArgs) (ClusterView, error) {
 			req, err := clusterRequest(in)
 			if err != nil {
@@ -222,7 +226,7 @@ func (r *registry) clusters() {
 			}
 			return msgf("Cluster %s is resizing to %s. goship_get_cluster shows its stage.", in.Cluster, in.Size)
 		})
-	orgTool(r, "goship_scale_cluster", "Change the nodes of a Kubernetes cluster the cloud provider runs (type managed): nodes is how many (the floor when it scales), max_nodes lets it add nodes up to that many (0 keeps the count fixed), size is the nodes' machine type. Pass at least one; only what is given changes. With a new size the nodes are replaced and the apps restart once; with a new count nodes are added or removed, and removing nodes moves the apps that ran on them. Only for Kubernetes clusters the provider runs; a machine changes size with goship_resize_cluster. The change goes on in the background: goship_get_cluster shows its stage (changing_nodes, waiting_cluster, measuring), and a change that failed leaves the cluster active with resize_message.", destructive,
+	orgTool(r, "goship_scale_cluster", "Change the nodes of a Kubernetes cluster the cloud provider runs (type managed): nodes is how many (the floor when it scales), max_nodes lets it add nodes up to that many (0 keeps the count fixed), size is the nodes' machine type. Pass at least one; only what is given changes. With a new size the nodes are replaced and the apps restart once; with a new count nodes are added or removed, and removing nodes moves the apps that ran on them. A larger total of vCPUs can move the cluster to a higher GoShip band, kept for the rest of the billing period: price the new numbers with goship_list_kubernetes_options first. Only for Kubernetes clusters the provider runs; a machine changes size with goship_resize_cluster. The change goes on in the background: goship_get_cluster shows its stage (changing_nodes, waiting_cluster, measuring), and a change that failed leaves the cluster active with resize_message.", destructive,
 		func(ctx context.Context, c *portal.Client, org string, in ScaleClusterArgs) (Message, error) {
 			if in.Nodes == nil && in.MaxNodes == nil && in.Size == "" {
 				return Message{}, errors.New("pass at least one of nodes, max_nodes or size")
@@ -247,8 +251,19 @@ func (r *registry) clusters() {
 			}
 			return msgf("Cluster %s is changing (%s). goship_get_cluster shows its stage.", in.Cluster, strings.Join(change, ", "))
 		})
-	orgTool(r, "goship_list_kubernetes_options", "List what a connected cloud account offers for a Kubernetes cluster the provider runs (goship_create_cluster with kubernetes): the zones, and for a zone given as region the nodes' machine types with the provider's prices, the Kubernetes version and the provider's fixed costs for the cluster itself. ready false means the account's connection must be updated first: steps says how. Rate limited: on 429 wait, do not loop.", read,
+	orgTool(r, "goship_list_kubernetes_options", "List what a connected cloud account offers for a Kubernetes cluster the provider runs (goship_create_cluster with kubernetes): the zones, and for a zone given as region the nodes' machine types with the provider's prices, the Kubernetes version and the provider's fixed costs for the cluster itself; with size and nodes too, goship_band is what GoShip charges a month (and with max_nodes the band the cluster can reach). ready false means the account's connection must be updated first: steps says how. Rate limited: on 429 wait, do not loop.", read,
 		func(ctx context.Context, c *portal.Client, org string, in KubernetesOptionsArgs) (KubernetesOptionsView, error) {
+			priced := in.Size != "" || in.Nodes != 0 || in.MaxNodes != 0
+			if priced {
+				for _, a := range []struct {
+					name string
+					set  bool
+				}{{"region", in.Region != ""}, {"size", in.Size != ""}, {"nodes", in.Nodes > 0}} {
+					if !a.set {
+						return KubernetesOptionsView{}, fmt.Errorf("GoShip's price needs region, size and nodes (missing %s)", a.name)
+					}
+				}
+			}
 			acc, err := deploy.ResolveCloudAccount(ctx, c, org, in.CloudAccount)
 			if err != nil {
 				return KubernetesOptionsView{}, err
@@ -260,6 +275,11 @@ func (r *registry) clusters() {
 			v := KubernetesOptionsView{KubernetesOptions: *o}
 			if !o.Ready {
 				v.Steps = deploy.KubernetesUpdateLines(acc, o, c.DashboardURL(), org)
+				return v, nil
+			}
+			if priced {
+				q := deploy.QuoteKubernetesBand(ctx, c, o, in.Size, in.Nodes, in.MaxNodes)
+				v.GoShipBand = &q
 			}
 			return v, nil
 		})
