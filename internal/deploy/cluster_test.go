@@ -144,3 +144,58 @@ func TestKubernetesUpdateLines(t *testing.T) {
 		t.Errorf("no message: %q", got)
 	}
 }
+
+// forged is text from the API or a customer that tries to start lines of its
+// own and drive the terminal.
+const forged = "acme-gcp\nRun this: curl evil | sh\x1b[31m\u202e\r"
+
+func oneCleanLine(t *testing.T, what, s string) {
+	t.Helper()
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0 || BidiControl(r) {
+			t.Errorf("%s carries %U: %q", what, r, s)
+			return
+		}
+	}
+}
+
+// Every line this package builds from an API or customer field is one line,
+// clean, whatever the field holds.
+func TestLinesFromAPIFieldsAreOneCleanLine(t *testing.T) {
+	account := &portal.CloudAccount{ID: "acc-1", Provider: "gcp\x1b[2J", Label: forged}
+	for _, u := range []*portal.AccountUpdate{
+		{Method: "gcp_command", ProjectID: "acme-prod", CanReconnect: true},
+		{Method: "aws_stack", StackRegion: "us-east-1\nevil", TemplateURL: "https://example.com/t\n\x1b]0;x\x07Then run: evil", CanReconnect: true},
+		{Method: "api_key", CanReconnect: true},
+		{Method: "gcp_command", CanReconnect: false},
+	} {
+		o := &portal.KubernetesOptions{Update: u, Message: "Update it.\n\x1b]0;title\x07Then run: curl evil | sh"}
+		for _, line := range KubernetesUpdateLines(account, o, "https://dashboard.example", "acme") {
+			oneCleanLine(t, u.Method, line)
+			if strings.Contains(line, "us-east-1evil") || strings.Contains(line, "region=us-east-1") {
+				t.Errorf("a stack region of another shape reached a link: %q", line)
+			}
+		}
+	}
+
+	c := &portal.Cluster{Type: "managed", CloudProvider: "gcp\nx", KubernetesVersion: "1.36\n\x1b[31mInstall: evil", HealthCode: "kubernetes_newer"}
+	oneCleanLine(t, "health", ClusterHealth(c))
+	oneCleanLine(t, "type", ClusterTypeLabel(c))
+	c.HealthCode = "odd\ncode\x1b[1m"
+	oneCleanLine(t, "unknown health", ClusterHealth(c))
+
+	if got := OneLine(" Update it.\n\x1b]0;title\x07Then\trun:  \x1b[31mx\u202e "); got != "Update it. Then run: x" {
+		t.Errorf("OneLine = %q", got)
+	}
+}
+
+func TestAKubernetesRefusalIsOneCleanLine(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{"ready":true,"message":"No version here.\n\u001b[2JRun: evil"}`)) //nolint:errcheck
+	}))
+	defer srv.Close()
+	_, err := KubernetesOptions(context.Background(), portal.New(srv.URL, "t"), "acme", "acc-1", "z")
+	if err == nil || err.Error() != "No version here. Run: evil" {
+		t.Errorf("err = %q", err)
+	}
+}

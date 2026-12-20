@@ -96,7 +96,7 @@ func ClusterTypeLabel(c *portal.Cluster) string {
 	if !IsManaged(c) {
 		return c.Type
 	}
-	if p := ClusterProvider(c); p != "" {
+	if p := OneLine(ClusterProvider(c)); p != "" {
 		return "kubernetes (" + p + ")"
 	}
 	return c.Type
@@ -140,8 +140,8 @@ func clusterInstalling(c *portal.Cluster) bool {
 func ClusterHealth(c *portal.Cluster) string {
 	p := ProviderName(ClusterProvider(c))
 	version := "a version"
-	if c.KubernetesVersion != "" {
-		version = c.KubernetesVersion
+	if v := OneLine(c.KubernetesVersion); v != "" {
+		version = v
 	}
 	switch c.HealthCode {
 	case "":
@@ -159,7 +159,7 @@ func ClusterHealth(c *portal.Cluster) string {
 	case "kubernetes_older":
 		return "This cluster runs Kubernetes " + version + ", older than GoShip supports."
 	}
-	return c.HealthCode
+	return OneLine(c.HealthCode)
 }
 
 func capitalize(s string) string {
@@ -173,13 +173,19 @@ func capitalize(s string) string {
 // put in a command line.
 var GCPProjectID = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 
+// awsRegion is the shape of an AWS region, checked before one is put in a
+// link.
+var awsRegion = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]+$`)
+
 // AccountUpdateSteps are the lines that say how to give a cloud account's
 // connection what a feature needs, the update the API answered with;
-// account is the connection's label.
+// account is the connection's label. Each is one clean line, whatever the
+// fields hold.
 func AccountUpdateSteps(provider, account string, u *portal.AccountUpdate) []string {
 	if u == nil {
 		return nil
 	}
+	provider, account = OneLine(provider), OneLine(account)
 	if !u.CanReconnect {
 		return []string{"Ask an organization owner to update the " + account + " connection."}
 	}
@@ -192,11 +198,11 @@ func AccountUpdateSteps(provider, account string, u *portal.AccountUpdate) []str
 		return []string{"Run GoShip's setup for the project again: " + command, "The role covers every cluster of the project."}
 	case "aws_stack":
 		steps := []string{"In the GoShip stack in AWS: Update, Replace current template, Amazon S3 URL, paste the template link, then Next, Next and Submit."}
-		if u.StackRegion != "" {
+		if awsRegion.MatchString(u.StackRegion) {
 			steps = append(steps, "The stack: https://"+u.StackRegion+".console.aws.amazon.com/cloudformation/home?region="+u.StackRegion+"#/stacks?filteringText=GoShip")
 		}
-		if u.TemplateURL != "" {
-			steps = append(steps, "The template link: "+u.TemplateURL)
+		if link := OneLine(u.TemplateURL); link != "" {
+			steps = append(steps, "The template link: "+link)
 		}
 		return steps
 	case "aws_keys":
@@ -234,7 +240,7 @@ func KubernetesOptions(ctx context.Context, client *portal.Client, org, accountI
 		return nil, err
 	}
 	if o.Ready && o.Version == "" && o.Message != "" {
-		return nil, KubernetesRefusal(o.Message)
+		return nil, KubernetesRefusal(OneLine(o.Message))
 	}
 	return o, nil
 }
@@ -247,11 +253,11 @@ func (r KubernetesRefusal) Error() string { return string(r) }
 
 // KubernetesUpdateLines say how to give an account that is not ready what a
 // Kubernetes cluster needs: the API's sentence, the steps for its update and
-// the dashboard page that does the same.
+// the dashboard page that does the same, each one clean line.
 func KubernetesUpdateLines(account *portal.CloudAccount, o *portal.KubernetesOptions, dashboard, org string) []string {
-	first := o.Message
+	first := OneLine(o.Message)
 	if first == "" {
-		first = "The " + account.Label + " connection does not allow Kubernetes clusters yet."
+		first = "The " + OneLine(account.Label) + " connection does not allow Kubernetes clusters yet."
 	}
 	lines := append([]string{first}, AccountUpdateSteps(account.Provider, account.Label, o.Update)...)
 	return append(lines, "Or update it from the dashboard: "+dashboard+"/orgs/"+org+"/clusters/new")

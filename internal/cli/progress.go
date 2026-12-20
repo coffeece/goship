@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/coffeece/goship/internal/deploy"
 	"github.com/coffeece/goship/internal/portal"
 	"golang.org/x/term"
 )
@@ -572,7 +572,7 @@ func tail(lines []string, n int) []string {
 	return out
 }
 
-var escapeSeq = regexp.MustCompile(`\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|.)`)
+var escapeSeq = deploy.EscapeSequence
 
 // printable is a line of output as one row of the live area can hold it: no
 // escapes of its own, no control characters (bidirectional ones included),
@@ -602,9 +602,7 @@ func printable(s string) string {
 
 // bidiControl says r reorders the text around it on screen, which could make
 // a line read as something it is not.
-func bidiControl(r rune) bool {
-	return r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 || r == 0x200e || r == 0x200f || r == 0x061c
-}
+var bidiControl = deploy.BidiControl
 
 // printableText is printable for a text of several lines, a server's output
 // for one: each line cleaned, the line breaks kept.

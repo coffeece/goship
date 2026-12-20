@@ -109,7 +109,7 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 						return err
 					}
 					req.Kind, req.Region, req.Size, req.Nodes, req.MaxNodes = "kubernetes", region, size, nodes, maxNodes
-					where = fmt.Sprintf("%s (%s, %s, %s of %s", account.Label, kubernetesName(opts.Version), region, plural(nodes, "node"), size)
+					where = fmt.Sprintf("%s (%s, %s, %s of %s", printable(account.Label), kubernetesName(opts.Version), region, plural(nodes, "node"), size)
 					if maxNodes > nodes {
 						where += fmt.Sprintf(", scales to %d", maxNodes)
 					}
@@ -285,7 +285,7 @@ func kubernetesOptions(cmd *cobra.Command, app *App, org string, account *portal
 	opts, err := deploy.KubernetesOptions(cmd.Context(), app.Portal(), org, account.ID, region)
 	var refusal deploy.KubernetesRefusal
 	if errors.As(err, &refusal) {
-		return nil, errors.New(printableText(string(refusal)))
+		return nil, errors.New(printable(string(refusal)))
 	}
 	if err != nil {
 		return nil, err
@@ -301,7 +301,7 @@ func kubernetesOptions(cmd *cobra.Command, app *App, org string, account *portal
 	}
 	w := cmd.ErrOrStderr()
 	for _, line := range deploy.KubernetesUpdateLines(account, opts, app.Portal().DashboardURL(), org) {
-		fmt.Fprintln(w, printableText(line))
+		fmt.Fprintln(w, printable(line))
 	}
 	fmt.Fprintln(w, "After the update, run this command again.")
 	return nil, ExitCode(1)
@@ -522,7 +522,7 @@ func followCluster(ctx context.Context, client *portal.Client, o followOpts) err
 			switch c.Status {
 			case "active":
 				if o.scale && c.ResizeMessage != "" {
-					failure := errors.New(printableText(c.ResizeMessage))
+					failure := errors.New(printable(deploy.OneLine(c.ResizeMessage)))
 					p.Finish(failure)
 					return failure
 				}
