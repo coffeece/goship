@@ -11,8 +11,9 @@ import (
 
 // MatchBand is the band a total of vcpu vCPUs falls in, as the server picks
 // it: ascending by ceiling with the no-ceiling band last, ceilings inclusive;
-// nil when none fits. The public list holds active bands only, so there is
-// nothing to filter.
+// nil when none fits. The public list holds active, priced bands only, so
+// there is nothing to filter: a total the server would bill on a band with no
+// price yet is quoted here on the next band up.
 func MatchBand(bands []portal.ClusterBand, vcpu int) *portal.ClusterBand {
 	sorted := slices.Clone(bands)
 	slices.SortStableFunc(sorted, func(a, b portal.ClusterBand) int {
@@ -105,7 +106,8 @@ func nodesWord(n int) string {
 
 // FormatBandPrice is a band's monthly price as the CLI shows one: "R$ 99,00/mo".
 func FormatBandPrice(cents int, currency string) string {
-	symbol := OneLine(currency)
+	// The band route sends the code in lower case ("brl").
+	symbol := strings.ToUpper(OneLine(currency))
 	if symbol == "BRL" {
 		symbol = "R$"
 	}

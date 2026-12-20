@@ -253,6 +253,12 @@ func (r *registry) clusters() {
 		})
 	orgTool(r, "goship_list_kubernetes_options", "List what a connected cloud account offers for a Kubernetes cluster the provider runs (goship_create_cluster with kubernetes): the zones, and for a zone given as region the nodes' machine types with the provider's prices, the Kubernetes version and the provider's fixed costs for the cluster itself; with size and nodes too, goship_band is what GoShip charges a month (and with max_nodes the band the cluster can reach). ready false means the account's connection must be updated first: steps says how. Rate limited: on 429 wait, do not loop.", read,
 		func(ctx context.Context, c *portal.Client, org string, in KubernetesOptionsArgs) (KubernetesOptionsView, error) {
+			if in.Nodes < 0 {
+				return KubernetesOptionsView{}, errors.New("nodes must be at least 1")
+			}
+			if in.MaxNodes < 0 {
+				return KubernetesOptionsView{}, errors.New("max_nodes cannot be negative")
+			}
 			priced := in.Size != "" || in.Nodes != 0 || in.MaxNodes != 0
 			if priced {
 				for _, a := range []struct {

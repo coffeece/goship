@@ -163,4 +163,25 @@ func TestCloudKubernetesPricesGoShipsBand(t *testing.T) {
 			t.Errorf("%v: err = %v, asked %v", args, err, asked)
 		}
 	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--region", "z", "--size", "e2-standard-2", "--nodes", "-2"}, "--nodes must be at least 1"},
+		{[]string{"--region", "z", "--size", "e2-standard-2", "--nodes", "2", "--max-nodes", "-1"}, "--max-nodes cannot be negative"},
+	} {
+		asked = nil
+		_, err := run(t, "", append([]string{"cloud", "kubernetes", "acme-gcp"}, tc.args...)...)
+		if err == nil || err.Error() != tc.want || len(asked) != 0 {
+			t.Errorf("%v: err = %v, asked %v", tc.args, err, asked)
+		}
+	}
+}
+
+func TestCurrencySymbolReadsTheCodeInAnyCase(t *testing.T) {
+	for in, want := range map[string]string{"USD": "US$", "usd": "US$", "eur": "€", "gbp": "GBP"} {
+		if got := currencySymbol(in); got != want {
+			t.Errorf("currencySymbol(%q) = %q, want %q", in, got, want)
+		}
+	}
 }

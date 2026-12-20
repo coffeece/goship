@@ -192,7 +192,7 @@ func TestClusterCreatePromptsForRegionAndSizeOnTTY(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/orgs/acme/cloud-accounts/acc-1/regions":
 			w.Write([]byte(`[{"slug":"nyc1","label":"New York 1","country":"US"},{"slug":"nyc3","label":"New York 3","country":"US"}]`)) //nolint:errcheck
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/orgs/acme/cloud-accounts/acc-1/sizes":
-			w.Write([]byte(`[{"slug":"s-1vcpu-1gb","vcpu":1,"memory_mb":1024,"disk_gb":25,"price_monthly":48,"currency":"USD","band":{"slug":"b1","price_cents":9900,"currency":"BRL"}},` +
+			w.Write([]byte(`[{"slug":"s-1vcpu-1gb","vcpu":1,"memory_mb":1024,"disk_gb":25,"price_monthly":48,"currency":"USD","band":{"slug":"b1","price_cents":9900,"currency":"brl"}},` +
 				`{"slug":"s-2vcpu-4gb","vcpu":2,"memory_mb":4096,"disk_gb":80}]`)) //nolint:errcheck
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/orgs/acme/clusters":
 			json.NewDecoder(r.Body).Decode(&body)                              //nolint:errcheck
@@ -1135,9 +1135,9 @@ func TestClusterCreateKubernetesUpdateStepsAreCleanLines(t *testing.T) {
 }
 
 // bandsJSON is what the test API's band catalogue answers; "" is a failure.
-var bandsJSON = `[{"slug":"node-xl","display_name":"Large","max_vcpu":0,"price_cents":39900,"currency":"BRL"},` +
-	`{"slug":"node-4vcpu","display_name":"Small","max_vcpu":4,"price_cents":9900,"currency":"BRL"},` +
-	`{"slug":"node-8vcpu","display_name":"Medium","max_vcpu":8,"price_cents":19900,"currency":"BRL"}]`
+var bandsJSON = `[{"slug":"node-xl","display_name":"Large","max_vcpu":0,"price_cents":39900,"currency":"brl"},` +
+	`{"slug":"node-4vcpu","display_name":"Small","max_vcpu":4,"price_cents":9900,"currency":"brl"},` +
+	`{"slug":"node-8vcpu","display_name":"Medium","max_vcpu":8,"price_cents":19900,"currency":"brl"}]`
 
 func answerBands(w http.ResponseWriter) {
 	if bandsJSON == "" {

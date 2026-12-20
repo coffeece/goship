@@ -397,13 +397,13 @@ func newSizeRow(s portal.CloudSize) sizeRow {
 }
 
 func currencySymbol(currency string) string {
-	switch currency {
+	switch c := strings.ToUpper(currency); c {
 	case "USD":
 		return "US$"
 	case "EUR":
 		return "€"
 	default:
-		return currency
+		return c
 	}
 }
 

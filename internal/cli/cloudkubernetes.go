@@ -47,6 +47,12 @@ func newCloudKubernetesCmd(app *App) *cobra.Command {
 	cmd.Flags().IntVar(&maxNodes, "max-nodes", 0, "with --region, --size and --nodes: the band the cluster can reach adding nodes up to this many")
 
 	cmd.RunE = cloudRunE(app, func(cmd *cobra.Command, org string, args []string) error {
+		if nodes < 0 {
+			return errors.New("--nodes must be at least 1")
+		}
+		if maxNodes < 0 {
+			return errors.New("--max-nodes cannot be negative")
+		}
 		priced := size != "" || nodes != 0 || maxNodes != 0
 		if priced && (region == "" || size == "" || nodes < 1) {
 			return errors.New("GoShip's price needs --region, --size and --nodes")

@@ -1022,9 +1022,9 @@ func TestKubernetesToolsComposeCleanLines(t *testing.T) {
 }
 
 // bandsAnswer is what the test API's band catalogue answers; "" is a failure.
-var bandsAnswer = `[{"slug":"node-xl","display_name":"Large","max_vcpu":0,"price_cents":39900,"currency":"BRL"},` +
-	`{"slug":"node-4vcpu","display_name":"Small","max_vcpu":4,"price_cents":9900,"currency":"BRL"},` +
-	`{"slug":"node-8vcpu","display_name":"Medium","max_vcpu":8,"price_cents":19900,"currency":"BRL"}]`
+var bandsAnswer = `[{"slug":"node-xl","display_name":"Large","max_vcpu":0,"price_cents":39900,"currency":"brl"},` +
+	`{"slug":"node-4vcpu","display_name":"Small","max_vcpu":4,"price_cents":9900,"currency":"brl"},` +
+	`{"slug":"node-8vcpu","display_name":"Medium","max_vcpu":8,"price_cents":19900,"currency":"brl"}]`
 
 // With a zone, a machine type and nodes, the options carry GoShip's band, and
 // with more nodes allowed the band the cluster can reach; a band that cannot
@@ -1041,7 +1041,7 @@ func TestListKubernetesOptionsGivesGoShipsBand(t *testing.T) {
 	band, _ := got["goship_band"].(map[string]any)
 	at, _ := band["at"].(map[string]any)
 	upTo, _ := band["up_to"].(map[string]any)
-	if at["name"] != "Small" || at["price_cents"] != float64(9900) || at["currency"] != "BRL" || at["vcpu"] != float64(4) ||
+	if at["name"] != "Small" || at["price_cents"] != float64(9900) || at["currency"] != "brl" || at["vcpu"] != float64(4) ||
 		upTo["name"] != "Medium" || upTo["vcpu"] != float64(8) || !strings.Contains(fmt.Sprint(band["summary"]), "highest band") {
 		t.Errorf("goship_band %v", band)
 	}
@@ -1076,6 +1076,18 @@ func TestListKubernetesOptionsGivesGoShipsBand(t *testing.T) {
 		res := call(t, cs, "goship_list_kubernetes_options", a)
 		if !res.IsError || !strings.Contains(text(res), "GoShip's price needs region, size and nodes") {
 			t.Errorf("%v: isError=%v %q", a, res.IsError, text(res))
+		}
+	}
+	for _, tc := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"cloud_account": "acme-gcp", "region": "z", "size": "e2-standard-2", "nodes": -2}, "nodes must be at least 1"},
+		{map[string]any{"cloud_account": "acme-gcp", "region": "z", "size": "e2-standard-2", "nodes": 2, "max_nodes": -1}, "max_nodes cannot be negative"},
+	} {
+		res := call(t, cs, "goship_list_kubernetes_options", tc.args)
+		if !res.IsError || !strings.Contains(text(res), tc.want) {
+			t.Errorf("%v: isError=%v %q", tc.args, res.IsError, text(res))
 		}
 	}
 	if len(calls) != 0 {
