@@ -211,10 +211,13 @@ way to limit access by name, so the role's Kubernetes permissions hold in every
 Kubernetes cluster of the project. Only after their yes, give them `goship
 cloud connect gcp --kubernetes` (with `--gcp-project` as `steps` writes it) to
 run in their terminal; the script names the project's other clusters before it
-changes anything. A failed installation with `failure_code:
-account_needs_update`, or a refusal or `resize_message` saying the connection
-does not allow Kubernetes clusters yet, is the same update: the same words and
-the same yes, then `goship_retry_cluster` (or the scale again). "Kubernetes clusters are coming
+changes anything. No tool connects or updates a cloud account: the person runs
+it with their own Google identity. A refusal with code `account_needs_update`
+(create, scale or the options) or a failed installation with `failure_code:
+account_needs_update` on Google Cloud is the same update: the same words and
+the same yes, then `goship_retry_cluster` (or the create or scale again). A
+failed scale carries only `resize_message`: when it says the connection does
+not allow Kubernetes clusters yet, it is the same update too. "Kubernetes clusters are coming
 soon" or "this GoShip does not offer Kubernetes clusters yet" means it is not
 offered yet: say so, offer one machine or a server of their own, and never
 retry.

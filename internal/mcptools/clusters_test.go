@@ -795,7 +795,7 @@ func TestListKubernetesOptionsCarriesTheOtherClusters(t *testing.T) {
 	if tl == nil {
 		t.Fatal("goship_list_kubernetes_options is not registered")
 	}
-	for _, want := range []string{"other_clusters", "did not create", "administer"} {
+	for _, want := range []string{"other_clusters", "did not create", "administer", "goship cloud connect gcp --kubernetes", "their own terminal", "no tool"} {
 		if !strings.Contains(tl.Description, want) {
 			t.Errorf("description lacks %q: %s", want, tl.Description)
 		}

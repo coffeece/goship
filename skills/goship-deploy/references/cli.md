@@ -57,6 +57,10 @@
 
 `no_cluster` (409) on deploy, app create, plans or volume create: add a cluster
 (`goship_create_cluster` / `goship cluster create`).
+`account_needs_update` (409) on a Kubernetes cluster's create, scale or options
+on Google Cloud: the CLI adds `Update the connection from the terminal: goship
+cloud connect gcp --kubernetes`; the person runs it after agreeing to what the
+permissions cover (SKILL.md).
 
 Not tools, CLI only (they need a browser or a terminal): `goship login`,
 `goship logout`, `goship cloud connect <provider>` (DigitalOcean, AWS, Google
