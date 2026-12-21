@@ -120,9 +120,10 @@ func TestCloudKubernetesNotReadyOnGoogleGivesTheTerminalCommand(t *testing.T) {
 		if _, ok := errors.AsType[ExitCode](err); !ok {
 			t.Fatalf("%s: err = %v, want an exit status", answer, err)
 		}
-		if !strings.HasPrefix(stderr, "Update it.\n") || !strings.Contains(stderr, "\ngoship cloud connect gcp --kubernetes\n") ||
-			!strings.Contains(stderr, "every Kubernetes cluster of the project") {
-			t.Errorf("%s: stderr\n%s", answer, stderr)
+		scope, command := strings.Index(stderr, "every Kubernetes cluster of the project"), strings.Index(stderr, "\ngoship cloud connect gcp --kubernetes\n")
+		if !strings.HasPrefix(stderr, "Update it.\n") || command < 0 || scope < 0 || scope > command ||
+			!strings.Contains(stderr, "\nIf you agree, give them from the terminal:\ngoship cloud connect gcp --kubernetes\n") {
+			t.Errorf("%s: what the permissions cover must come before the command:\n%s", answer, stderr)
 		}
 	}
 }

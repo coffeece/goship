@@ -713,7 +713,8 @@ func TestCreateClusterToolTakesKubernetes(t *testing.T) {
 		}{
 			{"connection needs an update", func(w http.ResponseWriter, _ *http.Request) {
 				w.Write([]byte(`{"ready":false,"update":{"method":"gcp_command","project_id":"acme-prod","can_reconnect":true},"message":"` + notReadyMsg + `"}`)) //nolint:errcheck
-			}, []string{notReadyMsg, "goship cloud connect gcp --kubernetes --gcp-project acme-prod", "/orgs/acme/clusters/new", "call goship_create_cluster again"}},
+			}, []string{notReadyMsg, "every Kubernetes cluster of the project.\nIf you agree, give them from the terminal:\ngoship cloud connect gcp --kubernetes --gcp-project acme-prod",
+				"/orgs/acme/clusters/new", "in order: a command that grants permissions only after the person agreed to what it covers", "call goship_create_cluster again"}},
 			{"a GoShip without the route", func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusNotFound)
 				w.Write([]byte(`{"error":"not found"}`)) //nolint:errcheck
@@ -774,6 +775,9 @@ func TestListKubernetesOptionsTool(t *testing.T) {
 	}
 	got = structured(t, res)
 	steps, _ := json.Marshal(got["steps"])
+	if scope, command := strings.Index(string(steps), "every Kubernetes cluster of the project"), strings.Index(string(steps), "goship cloud connect gcp --kubernetes"); scope < 0 || scope > command {
+		t.Errorf("what the permissions cover must come before the command: %s", steps)
+	}
 	if got["ready"] != false || !strings.Contains(string(steps), "goship cloud connect gcp --kubernetes --gcp-project acme-prod") || !strings.Contains(string(steps), "/orgs/acme/clusters/new") {
 		t.Errorf("result %v", got)
 	}

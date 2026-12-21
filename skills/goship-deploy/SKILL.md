@@ -197,30 +197,30 @@ fixed). Follow it like any cluster: `creating_cluster` Creating the cluster,
 GoShip's services, `waiting_address` Waiting for the public address, then a
 machine's `installing_build`, `testing_ports`, `registering` and `measuring`.
 
-The account's connection may need an update first: the options answer
-`ready: false` with `steps`, and `goship_create_cluster` fails with the same
-steps and creates nothing. Give the person the steps as written (`goship cloud
-connect` runs in their terminal and browser; some steps need an organization
-owner) and call again once they say it is done.
-On Google Cloud the update gives GoShip's role the Kubernetes permissions, and
-you never ask for them on your own initiative: only when the steps call for it,
-first tell the person what they cover: GoShip can then create Kubernetes
-clusters in the project, and through Google's API it changes and deletes only
-the clusters whose name starts with `goship-`; inside a cluster Google gives no
-way to limit access by name, so the role's Kubernetes permissions hold in every
-Kubernetes cluster of the project. Only after their yes, give them `goship
-cloud connect gcp --kubernetes` (with `--gcp-project` as `steps` writes it) to
-run in their terminal; the script names the project's other clusters before it
-changes anything. No tool connects or updates a cloud account: the person runs
-it with their own Google identity. A refusal with code `account_needs_update`
-(create, scale or the options) or a failed installation with `failure_code:
-account_needs_update` on Google Cloud is the same update: the same words and
-the same yes, then `goship_retry_cluster` (or the create or scale again). A
-failed scale carries only `resize_message`: when it says the connection does
-not allow Kubernetes clusters yet, it is the same update too. "Kubernetes clusters are coming
-soon" or "this GoShip does not offer Kubernetes clusters yet" means it is not
-offered yet: say so, offer one machine or a server of their own, and never
-retry.
+The account's connection may need an update first: the options answer `ready:
+false` with `steps`, and `goship_create_cluster` fails with the same steps and
+creates nothing. On other providers, give the person the steps as written
+(`goship cloud connect` runs in their terminal and browser; some steps need an
+organization owner) and call again once they say it is done. On Google Cloud,
+give them only as this paragraph says: the update gives GoShip's role the
+Kubernetes permissions, and you never ask for them on your own initiative. Only
+when the steps call for it, first tell the person what they cover: GoShip can
+then create Kubernetes clusters in the project, and through Google's API it
+changes and deletes only the clusters whose name starts with `goship-`; inside a
+cluster Google gives no way to limit access by name, so the role's Kubernetes
+permissions hold in every Kubernetes cluster of the project. Only after their
+yes, give them `goship cloud connect gcp --kubernetes` (with `--gcp-project` as
+`steps` writes it) to run in their terminal, and call again once they say it is
+done; the script names the project's other clusters before it changes anything.
+No tool connects or updates a cloud account: the person runs it with their own
+Google identity. A refusal with code `account_needs_update` (create, scale or
+the options) or a failed installation with `failure_code: account_needs_update`
+on Google Cloud is the same update: the same words and the same yes, then
+`goship_retry_cluster` (or the create or scale again). A failed scale carries
+only `resize_message`: when it says the connection does not allow Kubernetes
+clusters yet, it is the same update too. "Kubernetes clusters are coming soon"
+or "this GoShip does not offer Kubernetes clusters yet" means it is not offered
+yet: say so, offer one machine or a server of their own, and never retry.
 
 On these clusters apps run without a sandbox, and volumes are the provider's
 disks, never a local disk: pass `plan: gcp-disk` to `goship_create_volume` (a

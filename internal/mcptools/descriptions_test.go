@@ -2,8 +2,11 @@ package mcptools
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // An organization may have no shared cluster: no tool tells an agent that
@@ -47,6 +50,34 @@ func TestNoToolPromisesTheSharedClusterAsADefault(t *testing.T) {
 			t.Errorf("%s is not registered", name)
 		}
 	}
+}
+
+// An agent with only the tools must reach the grant command after the
+// explanation and the person's yes, and name the project's other clusters
+// before a Kubernetes cluster is created.
+func TestKubernetesToolsAskBeforeTheyAct(t *testing.T) {
+	all := toolsByName(t, Options{})
+	create, options := all["goship_create_cluster"], all["goship_list_kubernetes_options"]
+	if create == nil || options == nil {
+		t.Fatal("a Kubernetes tool is not registered")
+	}
+	const before = "With kubernetes, call goship_list_kubernetes_options first: when other_clusters is not empty, name those clusters to the person and get their yes before this call."
+	if !strings.Contains(create.Description, before) {
+		t.Errorf("goship_create_cluster description lacks %q", before)
+	}
+	const steps = "On Google Cloud, first tell the person what the permissions cover (the steps say it before the command) and give the command only after they said yes."
+	if out := mustOutputSchema(t, options); !strings.Contains(string(out), steps) {
+		t.Errorf("output schema %s lacks %q", out, steps)
+	}
+}
+
+func mustOutputSchema(t *testing.T, tl *mcp.Tool) []byte {
+	t.Helper()
+	b, err := json.Marshal(tl.OutputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 // An agent picks a tool by its description: the create tool must offer a

@@ -133,9 +133,9 @@ func TestKubernetesUpdateLines(t *testing.T) {
 	o := &portal.KubernetesOptions{Update: &portal.AccountUpdate{Method: "gcp_command", ProjectID: "acme-prod", CanReconnect: true}, Message: "Update the connection."}
 	want := []string{
 		"Update the connection.",
-		"Give the connection the Kubernetes permissions from the terminal:",
+		"The update gives GoShip's role the Kubernetes permissions. " + GCPKubernetesScope,
+		"If you agree, give them from the terminal:",
 		"goship cloud connect gcp --kubernetes --gcp-project acme-prod",
-		GCPKubernetesScope,
 		"Or update it from the dashboard: https://dashboard.example/orgs/acme/clusters/new",
 	}
 	if got := KubernetesUpdateLines(account, o, "https://dashboard.example", "acme"); !slices.Equal(got, want) {

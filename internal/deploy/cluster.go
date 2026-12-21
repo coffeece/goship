@@ -205,7 +205,9 @@ func AccountUpdateSteps(provider, account string, u *portal.AccountUpdate) []str
 		if GCPProjectID.MatchString(u.ProjectID) {
 			command += " --gcp-project " + u.ProjectID
 		}
-		return []string{"Give the connection the Kubernetes permissions from the terminal:", command, GCPKubernetesScope}
+		// What the permissions cover comes before the command, so the
+		// steps given as written ask before they grant.
+		return []string{"The update gives GoShip's role the Kubernetes permissions. " + GCPKubernetesScope, "If you agree, give them from the terminal:", command}
 	case "aws_stack":
 		steps := []string{"In the GoShip stack in AWS: Update, Replace current template, Amazon S3 URL, paste the template link, then Next, Next and Submit."}
 		if awsRegion.MatchString(u.StackRegion) {
