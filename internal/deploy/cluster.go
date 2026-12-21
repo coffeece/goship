@@ -286,6 +286,16 @@ func KubernetesUpdateLines(account *portal.CloudAccount, o *portal.KubernetesOpt
 	return append(lines, "Or update it from the dashboard: "+dashboard+"/orgs/"+org+"/clusters/new")
 }
 
+// KubernetesUpdateHint is how to give a Google Cloud connection the
+// Kubernetes permissions from the terminal, for a cluster that failed for
+// the lack of them; "" for any other cluster or failure.
+func KubernetesUpdateHint(c *portal.Cluster) string {
+	if !IsManaged(c) || ClusterProvider(c) != "gcp" || c.FailureCode != "account_needs_update" {
+		return ""
+	}
+	return "Update the connection from the terminal: " + GCPKubernetesConnect
+}
+
 // OtherClustersNotice is what a person hears before giving GoShip the
 // Kubernetes permissions or creating a cluster in a project that holds
 // clusters GoShip did not create; "" when it holds none or they could not

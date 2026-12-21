@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -143,6 +144,28 @@ func TestKubernetesUpdateLines(t *testing.T) {
 	o.Message = ""
 	if got := KubernetesUpdateLines(account, o, "https://dashboard.example", "acme"); got[0] != "The acme-gcp connection does not allow Kubernetes clusters yet." {
 		t.Errorf("no message: %q", got)
+	}
+}
+
+func TestKubernetesUpdateHint(t *testing.T) {
+	const want = "Update the connection from the terminal: goship cloud connect gcp --kubernetes"
+	viaAccount := portal.Cluster{Type: "managed", FailureCode: "account_needs_update"}
+	if err := json.Unmarshal([]byte(`{"cloud_account":{"provider":"gcp"}}`), &viaAccount); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		c    portal.Cluster
+		want string
+	}{
+		{portal.Cluster{Type: "managed", CloudProvider: "gcp", FailureCode: "account_needs_update"}, want},
+		{viaAccount, want},
+		{portal.Cluster{Type: "managed", CloudProvider: "aws", FailureCode: "account_needs_update"}, ""},
+		{portal.Cluster{Type: "managed", CloudProvider: "gcp", FailureCode: "provider_quota"}, ""},
+		{portal.Cluster{Type: "machine", CloudProvider: "gcp", FailureCode: "account_needs_update"}, ""},
+	} {
+		if got := KubernetesUpdateHint(&tc.c); got != tc.want {
+			t.Errorf("%+v: got %q, want %q", tc.c, got, tc.want)
+		}
 	}
 }
 

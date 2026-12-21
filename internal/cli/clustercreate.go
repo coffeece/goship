@@ -597,6 +597,9 @@ func printFailureReason(w io.Writer, c *portal.Cluster) {
 	if c.ErrorMessage != "" {
 		fmt.Fprintln(w, printableText(c.ErrorMessage))
 	}
+	if hint := deploy.KubernetesUpdateHint(c); hint != "" {
+		fmt.Fprintln(w, hint)
+	}
 }
 
 func clusterFailure(c *portal.Cluster) error {

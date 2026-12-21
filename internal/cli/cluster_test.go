@@ -820,6 +820,41 @@ func TestClusterRemoveOfAMachineIsUnchanged(t *testing.T) {
 	}
 }
 
+const needsUpdateSentence = "Your Google Cloud connection does not allow Kubernetes clusters yet. On the Add cluster page, choose this account and Kubernetes, run by Google Cloud, to update it; if the page offers no update, reconnect it in Settings, Cloud accounts. Then try again."
+
+// An installation Google refused for the connection's permissions says how
+// to give them from the terminal, after the API's own sentence.
+func TestClusterInfoOfAClusterWhoseConnectionNeedsTheKubernetesUpdate(t *testing.T) {
+	for _, provider := range []string{"gcp", "aws"} {
+		stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/v1/orgs/acme/clusters":
+				w.Write([]byte(managedClusters)) //nolint:errcheck
+			case "/api/v1/orgs/acme/clusters/c1":
+				w.Write([]byte(`{"id":"c1","name":"prod","type":"managed","status":"error","cloud_provider":"` + provider + `","failure_code":"account_needs_update",` + //nolint:errcheck
+					`"error_message":"` + needsUpdateSentence + `","can_retry":true}`))
+			default:
+				t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			}
+		})
+		out, err := run(t, "", "cluster", "info", "prod")
+		if err != nil {
+			t.Fatal(err)
+		}
+		const hint = "Update the connection from the terminal: goship cloud connect gcp --kubernetes\n"
+		want := "Failure: account_needs_update\n" + needsUpdateSentence + "\n"
+		if provider == "gcp" {
+			want += hint
+		}
+		if !strings.Contains(out, want+"Try again: goship cluster retry prod\n") {
+			t.Errorf("%s: output:\n%s", provider, out)
+		}
+		if provider != "gcp" && strings.Contains(out, "cloud connect gcp") {
+			t.Errorf("%s: a Google hint on another provider:\n%s", provider, out)
+		}
+	}
+}
+
 // A removal that stopped halfway names what is left and is done again with rm.
 func TestClusterInfoOfAManagedClusterWhoseRemovalFailed(t *testing.T) {
 	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
