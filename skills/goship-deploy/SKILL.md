@@ -201,7 +201,8 @@ offered yet: say so, offer one machine or a server of their own, and never
 retry.
 
 On these clusters apps run without a sandbox, and volumes are the provider's
-disks (`gcp-disk` in the environment's `volume_plans`), never a local disk.
+disks, never a local disk: pass `plan: gcp-disk` to `goship_create_volume` (a
+plan the cluster does not offer is refused with the plans it offers).
 `goship_scale_cluster` changes `nodes`, `max_nodes` (`0` fixes the count) or
 `size`; only what is given changes. It is destructive: confirm every call with
 the person, saying what it does (a new `size` replaces the nodes and restarts

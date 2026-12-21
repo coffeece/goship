@@ -19,7 +19,7 @@ type VolumeArg struct {
 type CreateVolumeArgs struct {
 	ProjectArg
 	Name        string `json:"name"`
-	Plan        string `json:"plan" jsonschema:"byon-local (the cluster's own disk) or do-block-storage"`
+	Plan        string `json:"plan" jsonschema:"byon-local (the disk of a server or cloud machine of the customer's), do-block-storage (a DigitalOcean machine with block storage) or gcp-disk (a Kubernetes cluster run by Google Cloud); a plan the cluster does not offer is refused with the plans it offers"`
 	CapacityGiB int    `json:"capacity_gib" jsonschema:"size in GiB"`
 }
 
