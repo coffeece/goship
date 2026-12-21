@@ -328,7 +328,11 @@ func TestEndpoints(t *testing.T) {
 			return err
 		}},
 		{"begin gcp connect", "POST", "/api/v1/orgs/acme/cloud-accounts/gcp/connect", "", func(ctx context.Context, c *Client) error {
-			_, err := c.BeginCloudGCPConnect(ctx, "acme")
+			_, err := c.BeginCloudGCPConnect(ctx, "acme", false)
+			return err
+		}},
+		{"begin gcp connect with kubernetes", "POST", "/api/v1/orgs/acme/cloud-accounts/gcp/connect", `{"kubernetes":true}`, func(ctx context.Context, c *Client) error {
+			_, err := c.BeginCloudGCPConnect(ctx, "acme", true)
 			return err
 		}},
 		{"connect gcp", "POST", "/api/v1/orgs/acme/cloud-accounts", `{"label":"prod","project_number":"123456789","provider":"gcp"}`, func(ctx context.Context, c *Client) error {

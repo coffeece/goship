@@ -68,7 +68,10 @@ type AWSSetup struct {
 // KubernetesOptions is what an account can be offered for a Kubernetes
 // cluster the provider runs. Ready false carries Update, how to give the
 // connection what it lacks; the rest comes only when it is ready, Sizes,
-// Version and Costs only for a region asked for.
+// Version and Costs only for a region asked for. OtherClusters names the
+// project's clusters GoShip did not create (at most 20, of
+// OtherClustersTotal); both are absent when the provider's list could not
+// be read, which is not the same as an empty list.
 type KubernetesOptions struct {
 	Ready   bool             `json:"ready"`
 	Update  *AccountUpdate   `json:"update,omitempty"`
@@ -77,6 +80,9 @@ type KubernetesOptions struct {
 	Version string           `json:"version,omitempty"`
 	Costs   []KubernetesCost `json:"costs,omitempty"`
 	Message string           `json:"message,omitempty"`
+
+	OtherClusters      []string `json:"other_clusters,omitzero"`
+	OtherClustersTotal *int     `json:"other_clusters_total,omitempty"`
 }
 
 // KubernetesSize is a node's machine type; it carries no GoShip band.
@@ -197,9 +203,17 @@ type GCPConnectStart struct {
 	ShellURL string `json:"shell_url"`
 }
 
-func (c *Client) BeginCloudGCPConnect(ctx context.Context, org string) (*GCPConnectStart, error) {
+// BeginCloudGCPConnect starts a guided Google Cloud connect; kubernetes asks
+// for the Kubernetes permissions too. A plain begin sends no body at all.
+func (c *Client) BeginCloudGCPConnect(ctx context.Context, org string, kubernetes bool) (*GCPConnectStart, error) {
+	var body any
+	if kubernetes {
+		body = struct {
+			Kubernetes bool `json:"kubernetes"`
+		}{true}
+	}
 	var start GCPConnectStart
-	return &start, c.post(ctx, cloudAccountsPath(org)+"/gcp/connect", nil, &start)
+	return &start, c.post(ctx, cloudAccountsPath(org)+"/gcp/connect", body, &start)
 }
 
 // ConnectCloudGCP connects a Google Cloud project whose setup already ran.

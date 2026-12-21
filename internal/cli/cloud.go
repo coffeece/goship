@@ -633,7 +633,7 @@ func connectCloudGCP(cmd *cobra.Command, app *App, org string, p *portal.CloudPr
 	ctx, cancel := context.WithTimeout(ctx, gcpConnectTimeout)
 	defer cancel()
 
-	start, err := app.Portal().BeginCloudGCPConnect(ctx, org)
+	start, err := app.Portal().BeginCloudGCPConnect(ctx, org, false)
 	if err != nil {
 		return err
 	}
