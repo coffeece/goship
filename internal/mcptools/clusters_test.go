@@ -712,7 +712,7 @@ func TestCreateClusterToolTakesKubernetes(t *testing.T) {
 		}{
 			{"connection needs an update", func(w http.ResponseWriter, _ *http.Request) {
 				w.Write([]byte(`{"ready":false,"update":{"method":"gcp_command","project_id":"acme-prod","can_reconnect":true},"message":"` + notReadyMsg + `"}`)) //nolint:errcheck
-			}, []string{notReadyMsg, "goship cloud connect gcp --gcp-project acme-prod", "/orgs/acme/clusters/new", "call goship_create_cluster again"}},
+			}, []string{notReadyMsg, "goship cloud connect gcp --kubernetes --gcp-project acme-prod", "/orgs/acme/clusters/new", "call goship_create_cluster again"}},
 			{"a GoShip without the route", func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusNotFound)
 				w.Write([]byte(`{"error":"not found"}`)) //nolint:errcheck
@@ -773,7 +773,7 @@ func TestListKubernetesOptionsTool(t *testing.T) {
 	}
 	got = structured(t, res)
 	steps, _ := json.Marshal(got["steps"])
-	if got["ready"] != false || !strings.Contains(string(steps), "goship cloud connect gcp --gcp-project acme-prod") || !strings.Contains(string(steps), "/orgs/acme/clusters/new") {
+	if got["ready"] != false || !strings.Contains(string(steps), "goship cloud connect gcp --kubernetes --gcp-project acme-prod") || !strings.Contains(string(steps), "/orgs/acme/clusters/new") {
 		t.Errorf("result %v", got)
 	}
 	if !slices.Equal(calls, []string{"GET /api/v1/orgs/acme/cloud-accounts/acc-gcp/kubernetes"}) {

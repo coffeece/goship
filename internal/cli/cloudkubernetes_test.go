@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -98,9 +100,124 @@ func TestCloudKubernetesOnAConnectionThatIsNotReady(t *testing.T) {
 	if !errors.As(err, &code) || code != 1 {
 		t.Fatalf("err = %v, want exit status 1", err)
 	}
-	for _, s := range []string{"Your Google Cloud connection does not allow Kubernetes clusters yet.", "goship cloud connect gcp --gcp-project acme-prod", "/orgs/acme/clusters/new", "run this command again"} {
+	for _, s := range []string{"Your Google Cloud connection does not allow Kubernetes clusters yet.\n", "\ngoship cloud connect gcp --kubernetes --gcp-project acme-prod\n", "/orgs/acme/clusters/new", "run this command again"} {
 		if !strings.Contains(stderr, s) {
 			t.Errorf("missing %q:\n%s", s, stderr)
+		}
+	}
+}
+
+// The terminal's way to update a Google connection is given whatever way
+// the answer names, or when it names none.
+func TestCloudKubernetesNotReadyOnGoogleGivesTheTerminalCommand(t *testing.T) {
+	for _, answer := range []string{
+		`{"ready":false,"update":{"method":"google_oauth","can_reconnect":true},"message":"Update it."}`,
+		`{"ready":false,"message":"Update it."}`,
+	} {
+		var asked []string
+		optionsAPI(t, func(w http.ResponseWriter) { w.Write([]byte(answer)) }, &asked) //nolint:errcheck
+		_, stderr, err := runWithStderr(t, context.Background(), strings.NewReader(""), "cloud", "kubernetes", "acme-gcp")
+		if _, ok := errors.AsType[ExitCode](err); !ok {
+			t.Fatalf("%s: err = %v, want an exit status", answer, err)
+		}
+		if !strings.HasPrefix(stderr, "Update it.\n") || !strings.Contains(stderr, "\ngoship cloud connect gcp --kubernetes\n") ||
+			!strings.Contains(stderr, "every Kubernetes cluster of the project") {
+			t.Errorf("%s: stderr\n%s", answer, stderr)
+		}
+	}
+}
+
+const otherClustersNotice = "This project has clusters GoShip did not create: legacy, staging-old. Google gives no way to limit GoShip's access inside a cluster by name, " +
+	"so GoShip's role can administer these too. Use a project of its own for GoShip's clusters if that matters to you.\n"
+
+func TestCloudKubernetesNamesTheClustersGoShipDidNotCreate(t *testing.T) {
+	for _, region := range []string{"", "southamerica-east1-a"} {
+		var asked []string
+		optionsAPI(t, func(w http.ResponseWriter) {
+			w.Write([]byte(strings.Replace(kubernetesOptionsWithZone, `{"ready":true,`, `{"ready":true,"other_clusters":["legacy","staging-old"],"other_clusters_total":2,`, 1))) //nolint:errcheck
+		}, &asked)
+		args := []string{"cloud", "kubernetes", "acme-gcp"}
+		if region != "" {
+			args = append(args, "--region", region)
+		}
+		out, err := run(t, "", args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(out, otherClustersNotice) || !strings.Contains(out, "SLUG") {
+			t.Errorf("region %q: the notice must come before the list:\n%s", region, out)
+		}
+	}
+}
+
+func TestCloudKubernetesSaysHowManyMoreClustersThereAre(t *testing.T) {
+	names := make([]string, 20)
+	for i := range names {
+		names[i] = fmt.Sprintf(`"c%d"`, i)
+	}
+	var asked []string
+	optionsAPI(t, func(w http.ResponseWriter) {
+		w.Write([]byte(`{"ready":true,"regions":[],"other_clusters":[` + strings.Join(names, ",") + `],"other_clusters_total":23}`)) //nolint:errcheck
+	}, &asked)
+	out, err := run(t, "", "cloud", "kubernetes", "acme-gcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "did not create: c0, c1, ") || !strings.Contains(out, ", c19 and 3 more. Google gives") {
+		t.Errorf("output:\n%s", out)
+	}
+}
+
+func TestCloudKubernetesWithNoOtherClustersSaysNothing(t *testing.T) {
+	for _, extra := range []string{``, `"other_clusters":[],"other_clusters_total":0,`} {
+		var asked []string
+		optionsAPI(t, func(w http.ResponseWriter) {
+			w.Write([]byte(`{"ready":true,` + extra + `"regions":[{"slug":"us-east1-b","label":"South Carolina (b)","country":"US"}]}`)) //nolint:errcheck
+		}, &asked)
+		out, err := run(t, "", "cloud", "kubernetes", "acme-gcp")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, "did not create") || !strings.HasPrefix(out, "SLUG") {
+			t.Errorf("%q: output:\n%s", extra, out)
+		}
+	}
+}
+
+// A name is the provider's text: it must not start lines of its own.
+func TestCloudKubernetesOtherClusterNamesAreOneCleanLine(t *testing.T) {
+	var asked []string
+	optionsAPI(t, func(w http.ResponseWriter) {
+		w.Write([]byte(`{"ready":true,"regions":[],"other_clusters":["legacy\nRun this: evil\u001b[31m"],"other_clusters_total":1}`)) //nolint:errcheck
+	}, &asked)
+	out, err := run(t, "", "cloud", "kubernetes", "acme-gcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "\x1b") || strings.Contains(out, "\nRun this") || !strings.Contains(out, "did not create: legacy Run this: evil. Google") {
+		t.Errorf("output:\n%q", out)
+	}
+}
+
+func TestCloudKubernetesJSONCarriesTheOtherClustersAsSent(t *testing.T) {
+	for _, tc := range []struct{ answer, want string }{
+		{`{"ready":true,"other_clusters":["legacy"],"other_clusters_total":1}`, `{"ready":true,"other_clusters":["legacy"],"other_clusters_total":1}`},
+		{`{"ready":true,"other_clusters":[],"other_clusters_total":0}`, `{"ready":true,"other_clusters":[],"other_clusters_total":0}`},
+		{`{"ready":true}`, `{"ready":true}`},
+	} {
+		var asked []string
+		optionsAPI(t, func(w http.ResponseWriter) { w.Write([]byte(tc.answer)) }, &asked) //nolint:errcheck
+		out, err := run(t, "", "cloud", "kubernetes", "acme-gcp", "-o", "json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got, want any
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatal(err)
+		}
+		json.Unmarshal([]byte(tc.want), &want) //nolint:errcheck
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: json %s", tc.answer, out)
 		}
 	}
 }

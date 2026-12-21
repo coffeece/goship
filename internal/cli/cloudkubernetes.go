@@ -38,7 +38,9 @@ func newCloudKubernetesCmd(app *App) *cobra.Command {
 			"nodes' total vCPUs, and the band the cluster can reach. GoShip bills the\n" +
 			"highest band a cluster reaches in a billing period, even after it shrinks.\n" +
 			"When the account's connection does not allow Kubernetes clusters yet, it\n" +
-			"says how to update it.",
+			"says how to update it (on Google Cloud: goship cloud connect gcp --kubernetes).\n" +
+			"When the project holds clusters GoShip did not create, it names them first:\n" +
+			"GoShip's role can administer those too.",
 		Args: cobra.ExactArgs(1),
 	}
 	cmd.Flags().StringVar(&region, "region", "", "a zone on Google Cloud, such as southamerica-east1-a: list its machine types")
@@ -72,6 +74,9 @@ func newCloudKubernetesCmd(app *App) *cobra.Command {
 		}
 		if app.Global.Output == render.JSON {
 			return app.Renderer().Render(kubernetesOptionsAnswer{KubernetesOptions: opts, GoShipBand: quote})
+		}
+		if notice := deploy.OtherClustersNotice(opts); notice != "" {
+			fmt.Fprintln(cmd.OutOrStdout(), printable(notice))
 		}
 		if region == "" {
 			zones := make([]portal.CloudRegion, len(opts.Regions))

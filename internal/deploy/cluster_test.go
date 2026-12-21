@@ -132,8 +132,9 @@ func TestKubernetesUpdateLines(t *testing.T) {
 	o := &portal.KubernetesOptions{Update: &portal.AccountUpdate{Method: "gcp_command", ProjectID: "acme-prod", CanReconnect: true}, Message: "Update the connection."}
 	want := []string{
 		"Update the connection.",
-		"Run GoShip's setup for the project again: goship cloud connect gcp --gcp-project acme-prod",
-		"The role covers every cluster of the project.",
+		"Give the connection the Kubernetes permissions from the terminal:",
+		"goship cloud connect gcp --kubernetes --gcp-project acme-prod",
+		GCPKubernetesScope,
 		"Or update it from the dashboard: https://dashboard.example/orgs/acme/clusters/new",
 	}
 	if got := KubernetesUpdateLines(account, o, "https://dashboard.example", "acme"); !slices.Equal(got, want) {
@@ -142,6 +143,29 @@ func TestKubernetesUpdateLines(t *testing.T) {
 	o.Message = ""
 	if got := KubernetesUpdateLines(account, o, "https://dashboard.example", "acme"); got[0] != "The acme-gcp connection does not allow Kubernetes clusters yet." {
 		t.Errorf("no message: %q", got)
+	}
+}
+
+func TestOtherClustersNotice(t *testing.T) {
+	total := func(n int) *int { return &n }
+	const rest = ". Google gives no way to limit GoShip's access inside a cluster by name, so GoShip's role can administer these too. " +
+		"Use a project of its own for GoShip's clusters if that matters to you."
+	for _, tc := range []struct {
+		names []string
+		total *int
+		want  string
+	}{
+		{nil, nil, ""},
+		{[]string{}, total(0), ""},
+		{[]string{"legacy"}, total(1), "This project has clusters GoShip did not create: legacy" + rest},
+		{[]string{"legacy", "staging-old"}, nil, "This project has clusters GoShip did not create: legacy, staging-old" + rest},
+		{[]string{"a", "b"}, total(5), "This project has clusters GoShip did not create: a, b and 3 more" + rest},
+		{[]string{"a", "b"}, total(1), "This project has clusters GoShip did not create: a, b" + rest},
+	} {
+		o := &portal.KubernetesOptions{Ready: true, OtherClusters: tc.names, OtherClustersTotal: tc.total}
+		if got := OtherClustersNotice(o); got != tc.want {
+			t.Errorf("%v/%v: got %q\nwant %q", tc.names, tc.total, got, tc.want)
+		}
 	}
 }
 

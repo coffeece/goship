@@ -201,11 +201,11 @@ func AccountUpdateSteps(provider, account string, u *portal.AccountUpdate) []str
 	}
 	switch u.Method {
 	case "google_oauth", "gcp_command":
-		command := "goship cloud connect gcp"
+		command := GCPKubernetesConnect
 		if GCPProjectID.MatchString(u.ProjectID) {
 			command += " --gcp-project " + u.ProjectID
 		}
-		return []string{"Run GoShip's setup for the project again: " + command, "The role covers every cluster of the project."}
+		return []string{"Give the connection the Kubernetes permissions from the terminal:", command, GCPKubernetesScope}
 	case "aws_stack":
 		steps := []string{"In the GoShip stack in AWS: Update, Replace current template, Amazon S3 URL, paste the template link, then Next, Next and Submit."}
 		if awsRegion.MatchString(u.StackRegion) {
@@ -269,6 +269,40 @@ func KubernetesUpdateLines(account *portal.CloudAccount, o *portal.KubernetesOpt
 	if first == "" {
 		first = "The " + OneLine(account.Label) + " connection does not allow Kubernetes clusters yet."
 	}
-	lines := append([]string{first}, AccountUpdateSteps(account.Provider, account.Label, o.Update)...)
+	u := o.Update
+	// A Google connection is updated the same way whatever the answer
+	// names, so the terminal's way is given even when it names none.
+	if account.Provider == "gcp" {
+		g := portal.AccountUpdate{Method: "gcp_command", ProjectID: account.ProjectID, CanReconnect: true}
+		if u != nil {
+			g.CanReconnect = u.CanReconnect
+			if u.ProjectID != "" {
+				g.ProjectID = u.ProjectID
+			}
+		}
+		u = &g
+	}
+	lines := append([]string{first}, AccountUpdateSteps(account.Provider, account.Label, u)...)
 	return append(lines, "Or update it from the dashboard: "+dashboard+"/orgs/"+org+"/clusters/new")
+}
+
+// OtherClustersNotice is what a person hears before giving GoShip the
+// Kubernetes permissions or creating a cluster in a project that holds
+// clusters GoShip did not create; "" when it holds none or they could not
+// be listed. Each name is one clean line's worth of text.
+func OtherClustersNotice(o *portal.KubernetesOptions) string {
+	if o == nil || len(o.OtherClusters) == 0 {
+		return ""
+	}
+	names := make([]string, len(o.OtherClusters))
+	for i, n := range o.OtherClusters {
+		names[i] = OneLine(n)
+	}
+	list := strings.Join(names, ", ")
+	if o.OtherClustersTotal != nil && *o.OtherClustersTotal > len(names) {
+		list += fmt.Sprintf(" and %d more", *o.OtherClustersTotal-len(names))
+	}
+	return "This project has clusters GoShip did not create: " + list + ". Google gives no way to limit GoShip's access " +
+		"inside a cluster by name, so GoShip's role can administer these too. Use a project of its own for GoShip's " +
+		"clusters if that matters to you."
 }

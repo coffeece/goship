@@ -999,11 +999,11 @@ func TestClusterCreateKubernetesPrintsHowToUpdateTheConnection(t *testing.T) {
 		want         []string
 	}{
 		{"setup command", `{"method":"gcp_command","project_id":"acme-prod","can_reconnect":true}`,
-			[]string{"goship cloud connect gcp --gcp-project acme-prod", "The role covers every cluster of the project."}},
+			[]string{"\ngoship cloud connect gcp --kubernetes --gcp-project acme-prod\n", "every Kubernetes cluster of the project"}},
 		{"google sign-in", `{"method":"google_oauth","project_id":"acme-prod","can_reconnect":true}`,
-			[]string{"goship cloud connect gcp --gcp-project acme-prod"}},
+			[]string{"\ngoship cloud connect gcp --kubernetes --gcp-project acme-prod\n"}},
 		{"a project id the CLI would not put in a command", `{"method":"gcp_command","project_id":"x; rm -rf /","can_reconnect":true}`,
-			[]string{"goship cloud connect gcp\n"}},
+			[]string{"\ngoship cloud connect gcp --kubernetes\n"}},
 		{"not an owner", `{"method":"gcp_command","project_id":"acme-prod","can_reconnect":false}`,
 			[]string{"Ask an organization owner to update the acme-gcp connection."}},
 	} {
