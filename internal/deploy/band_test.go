@@ -64,7 +64,7 @@ const ladderJSON = `[{"slug":"node-xl","display_name":"Large","max_vcpu":0,"pric
 
 func TestQuoteKubernetesBand(t *testing.T) {
 	opts := &portal.KubernetesOptions{Ready: true, Sizes: []portal.KubernetesSize{
-		{CloudSize: portal.CloudSize{Slug: "e2-standard-2", VCPU: 2}}, {CloudSize: portal.CloudSize{Slug: "e2-standard-4", VCPU: 4}},
+		{Slug: "e2-standard-2", VCPU: 2}, {Slug: "e2-standard-4", VCPU: 4},
 	}}
 	ctx := context.Background()
 

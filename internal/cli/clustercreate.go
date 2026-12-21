@@ -293,8 +293,7 @@ func kubernetesFlagsError(cmd *cobra.Command, nodes, maxNodes int) error {
 // and the command exits 1 without creating anything.
 func kubernetesOptions(cmd *cobra.Command, app *App, org string, account *portal.CloudAccount, region string) (*portal.KubernetesOptions, error) {
 	opts, err := deploy.KubernetesOptions(cmd.Context(), app.Portal(), org, account.ID, region)
-	var refusal deploy.KubernetesRefusal
-	if errors.As(err, &refusal) {
+	if refusal, ok := errors.AsType[deploy.KubernetesRefusal](err); ok {
 		return nil, errors.New(printable(string(refusal)))
 	}
 	if err != nil {

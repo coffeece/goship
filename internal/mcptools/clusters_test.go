@@ -974,7 +974,7 @@ func TestKubernetesToolsComposeCleanLines(t *testing.T) {
 		if strings.ContainsAny(s, "\x1b\x07") {
 			t.Errorf("%s carries control characters: %q", what, s)
 		}
-		for _, line := range strings.Split(s, "\n") {
+		for line := range strings.SplitSeq(s, "\n") {
 			if strings.HasPrefix(line, "Run this") || strings.HasPrefix(line, "Then run") || strings.HasPrefix(line, "Install:") {
 				t.Errorf("%s has a forged line %q", what, line)
 			}
