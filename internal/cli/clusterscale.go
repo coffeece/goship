@@ -45,10 +45,11 @@ func newClusterScaleCmd(app *App) *cobra.Command {
 		if req.Nodes == nil && req.MaxNodes == nil && req.Size == "" {
 			return errors.New("pass at least one of --nodes, --max-nodes or --size")
 		}
-		id, err := deploy.ResolveCluster(cmd.Context(), app.Portal(), org, args[0])
+		cl, err := deploy.FindCluster(cmd.Context(), app.Portal(), org, args[0])
 		if err != nil {
 			return err
 		}
+		id := cl.ID
 		if size != "" {
 			if err := confirm(cmd, app.Global.Yes, "Change the machine type of cluster %q of %s to %s? Apps restart once when the machine type changes.", args[0], org, size); err != nil {
 				return err
@@ -56,7 +57,8 @@ func newClusterScaleCmd(app *App) *cobra.Command {
 		}
 		c, err := app.Portal().ScaleCluster(cmd.Context(), org, id, req)
 		if err != nil {
-			return deploy.ScaleReconnectHint(app.Portal().DashboardURL(), org, id, err)
+			// The provider is the one the cluster list gave; none given, no hint.
+			return deploy.WithProvider(deploy.ClusterProvider(cl), deploy.ScaleReconnectHint(app.Portal().DashboardURL(), org, id, err))
 		}
 		if app.Global.Output == render.JSON {
 			return app.Renderer().Render(c)

@@ -70,7 +70,9 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 			"nodes' total vCPUs and the band --max-nodes can reach; GoShip bills the\n" +
 			"highest band a cluster reaches in a billing period, even after it shrinks.\n" +
 			"When the account's connection does not allow Kubernetes clusters\n" +
-			"yet, the command says how to update it and creates nothing.\n\n" +
+			"yet, the command says how to update it and creates nothing. When the\n" +
+			"project holds clusters GoShip did not create, it names them first on\n" +
+			"stderr: GoShip's role can administer those too.\n\n" +
 			"A cluster belongs to the organization: an environment runs on it once\n" +
 			"`goship environment create --cluster` names it. --environment points\n" +
 			"existing environments at the new cluster so they run on it once it is\n" +
@@ -97,7 +99,7 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 
 			name := args[0]
 			req := portal.CreateClusterRequest{Name: name, Environments: environments}
-			var where string
+			var where, provider string
 
 			switch path {
 			case "cloud":
@@ -106,11 +108,16 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 					return err
 				}
 				req.CloudAccountID = account.ID
+				provider = account.Provider
 
 				if kubernetes {
 					opts, err := kubernetesOptions(cmd, app, org, account, region)
 					if err != nil {
 						return err
+					}
+					// Said before anything is created; a notice, not a question.
+					if notice := deploy.OtherClustersNotice(opts); notice != "" {
+						fmt.Fprintln(cmd.ErrOrStderr(), printable(notice))
 					}
 					req.Kind, req.Region, req.Size, req.Nodes, req.MaxNodes = "kubernetes", region, size, nodes, maxNodes
 					// What GoShip charges is said before anything is created; an
@@ -191,7 +198,7 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 
 			created, err := app.Portal().CreateCluster(cmd.Context(), org, req)
 			if err != nil {
-				return err
+				return deploy.WithProvider(provider, err)
 			}
 
 			// JSON is for scripts: hand back the created cluster, nothing more.
@@ -297,7 +304,7 @@ func kubernetesOptions(cmd *cobra.Command, app *App, org string, account *portal
 		return nil, errors.New(printable(string(refusal)))
 	}
 	if err != nil {
-		return nil, err
+		return nil, deploy.WithProvider(account.Provider, err)
 	}
 	if opts.Ready {
 		return opts, nil

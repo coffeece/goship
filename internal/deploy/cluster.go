@@ -293,7 +293,45 @@ func KubernetesUpdateHint(c *portal.Cluster) string {
 	if !IsManaged(c) || ClusterProvider(c) != "gcp" || c.FailureCode != "account_needs_update" {
 		return ""
 	}
-	return "Update the connection from the terminal: " + GCPKubernetesConnect
+	return GCPKubernetesUpdateHint
+}
+
+// GCPKubernetesUpdateHint is the line that follows a Google Cloud refusal
+// for the lack of the Kubernetes permissions.
+const GCPKubernetesUpdateHint = "Update the connection from the terminal: " + GCPKubernetesConnect
+
+// ProviderError is an API answer about an account or a cluster of a known
+// cloud provider: a hint about the answer's code may need to know which.
+// It reads as the answer and keeps it in the chain.
+type ProviderError struct {
+	Provider string
+	Err      error
+}
+
+func (e *ProviderError) Error() string { return e.Err.Error() }
+func (e *ProviderError) Unwrap() error { return e.Err }
+
+// WithProvider marks err as about an account or cluster of provider; nil
+// stays nil.
+func WithProvider(provider string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return &ProviderError{Provider: provider, Err: err}
+}
+
+// AccountNeedsUpdateHint is GCPKubernetesUpdateHint for a refusal coded
+// account_needs_update about a Google Cloud account or cluster; "" when the
+// provider is another or was not known, so no Google command reaches
+// another provider's refusal.
+func AccountNeedsUpdateHint(err error) string {
+	if portal.ErrorCode(err) != "account_needs_update" {
+		return ""
+	}
+	if p, ok := errors.AsType[*ProviderError](err); !ok || p.Provider != "gcp" {
+		return ""
+	}
+	return GCPKubernetesUpdateHint
 }
 
 // OtherClustersNotice is what a person hears before giving GoShip the
