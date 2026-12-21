@@ -1236,6 +1236,27 @@ func TestCloudConnectKubernetesRefusesWhatItCannotDo(t *testing.T) {
 	}
 }
 
+// A flow that cannot carry the ask must never run as a plain connect.
+func TestCloudConnectKubernetesRefusesAGoogleFlowThatCannotAsk(t *testing.T) {
+	env := stubGCPEnv(t, "dev@acme.test")
+	var paths []string
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		if r.URL.Path == "/api/v1/cloud/providers" {
+			w.Write([]byte(`[{"name":"gcp","label":"Google Cloud","kind":"oauth","status":"available"}]`)) //nolint:errcheck
+			return
+		}
+		t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+	})
+	_, err := run(t, "y\n", "cloud", "connect", "gcp", "--kubernetes")
+	if err == nil || err.Error() != "this GoShip connects Google Cloud in a way that cannot ask for the Kubernetes permissions; update the connection from the dashboard's Add cluster page" {
+		t.Errorf("error = %v", err)
+	}
+	if len(paths) != 1 || env.opened != "" || len(env.ran) != 0 {
+		t.Errorf("requests %v, opened %q, ran %q: only the provider list may be read", paths, env.opened, env.ran)
+	}
+}
+
 func TestCloudConnectHelpSaysWhatKubernetesCovers(t *testing.T) {
 	out, err := run(t, "", "cloud", "connect", "--help")
 	if err != nil {

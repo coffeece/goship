@@ -175,6 +175,11 @@ func newCloudConnectCmd(app *App) *cobra.Command {
 		case "unavailable":
 			return fmt.Errorf("%s is not available right now on this GoShip; ask the operator", p.Label)
 		}
+		// Only the setup script carries the ask; any other flow would connect
+		// without it.
+		if kubernetes && p.Kind != "federated" {
+			return errors.New("this GoShip connects Google Cloud in a way that cannot ask for the Kubernetes permissions; update the connection from the dashboard's Add cluster page")
+		}
 
 		if accountRef != "" && p.Kind != "api_key" {
 			return fmt.Errorf("--account only applies to API-key providers; connecting the same %s account again replaces it in place", p.Label)
