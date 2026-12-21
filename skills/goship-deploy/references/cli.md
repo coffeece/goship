@@ -45,7 +45,7 @@
 | `goship_create_cluster` | `goship cluster create <name> --server --no-wait` (a server the person has: prints the command to run on it and returns; follow with `goship cluster info <cluster>`), `--cloud a --region r --size s`, `--cloud a --kubernetes --region <zone> --size <machine type> --nodes n [--max-nodes m]` (a Kubernetes cluster the provider runs; the tool takes `kubernetes: true`, `nodes`, `max_nodes`), or `--host ip [--ssh-user u] [--port p] --ssh-key path` (automation that already holds a key; the tool takes `ssh_key` as contents), each with optional `[--environment slug]...` (the tool takes an `environments` array). Connecting a Kubernetes cluster is coming soon |
 | `goship_retry_cluster` | `goship cluster retry <cluster> --no-wait` (a failed installation, from the stage that failed; follow with `goship cluster info <cluster>`) |
 | `goship_new_cluster_command` | `goship cluster command <cluster>` (the previous command stops working) |
-| `goship_list_kubernetes_options` | `goship cloud kubernetes <account> [--region <zone> [--size <type> --nodes <n> [--max-nodes <m>]]]` (the zones; with a zone, the machine types, the Kubernetes version and the provider's costs; with `--size` and `--nodes`, GoShip's band and the one `--max-nodes` can reach, the tool's `goship_band`; GoShip bills the highest band reached in the billing period; a connection that is not ready prints the update steps and exits 1) |
+| `goship_list_kubernetes_options` | `goship cloud kubernetes <account> [--region <zone> [--size <type> --nodes <n> [--max-nodes <m>]]]` (the zones; with a zone, the machine types, the Kubernetes version and the provider's costs; with `--size` and `--nodes`, GoShip's band and the one `--max-nodes` can reach, the tool's `goship_band`; GoShip bills the highest band reached in the billing period; a connection that is not ready prints the update steps and exits 1, on Google Cloud `goship cloud connect gcp --kubernetes`; a non-empty `other_clusters` is printed first as a notice naming the project's clusters GoShip did not create) |
 | `goship_list_cluster_sizes` / `goship_resize_cluster` | `goship cluster sizes <cluster>` / `goship cluster resize <cluster> --size <slug>` (a machine only; on `reconnect_required`, send the user to the dashboard link in the error) |
 | `goship_scale_cluster` | `goship cluster scale <cluster> [--nodes n] [--max-nodes m] [--size <machine type>] --no-wait` (a Kubernetes cluster the provider runs only; `--max-nodes 0` fixes the count; `--size` replaces the nodes and restarts the apps once; the tool is destructive: confirm every change; follow with `goship cluster info <cluster>`) |
 | `goship_delete_cluster` | `goship cluster rm <cluster> [--destroy-server]` (a Kubernetes cluster the provider runs is deleted in the customer's account: the command asks, `-y` needs `--destroy-server`, the tool `destroy_server: true`) |
@@ -62,7 +62,9 @@ Not tools, CLI only (they need a browser or a terminal): `goship login`,
 `goship logout`, `goship cloud connect <provider>` (DigitalOcean, AWS, Google
 Cloud; Hetzner Cloud and Latitude.sh are coming soon, and `--account <id>`
 reconnects one of their accounts connected before, in place, keeping its
-clusters), `goship shell`,
+clusters; `goship cloud connect gcp --kubernetes` also gives GoShip's role the
+Kubernetes permissions a Kubernetes cluster on Google Cloud needs, only after
+the person agreed to what they cover), `goship shell`,
 `goship environment use <slug>` (saved per organization and project; the local
 MCP server reads it too).
 

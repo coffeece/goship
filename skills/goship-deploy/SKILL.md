@@ -178,6 +178,12 @@ prices, the Kubernetes version and the provider's fixed `costs`; with `size`,
 `up_to` for what `max_nodes` can reach, `summary` the line to say) (CLI `goship
 cloud kubernetes <account> --region <zone> --size <type> --nodes <n>
 [--max-nodes <m>]`). It is rate limited: once per choice, never in a loop.
+When the answer carries a non-empty `other_clusters`, the project holds
+clusters GoShip did not create (`other_clusters_total` in all; `[]` means none,
+absent means they could not be listed). Before creating, name them to the
+person, say that Google gives no way to limit GoShip's access inside a cluster
+by name, so GoShip's role can administer those clusters too, and that a project
+of its own for GoShip's clusters avoids it; create only after their yes.
 Before creating, name both prices: what the provider bills (the machine type's
 price × `nodes` plus the `costs` lines, linking the provider's pages) and
 GoShip's band from `goship_band`, with the band `max_nodes` can reach and that
@@ -195,7 +201,20 @@ The account's connection may need an update first: the options answer
 `ready: false` with `steps`, and `goship_create_cluster` fails with the same
 steps and creates nothing. Give the person the steps as written (`goship cloud
 connect` runs in their terminal and browser; some steps need an organization
-owner) and call again once they say it is done. "Kubernetes clusters are coming
+owner) and call again once they say it is done.
+On Google Cloud the update gives GoShip's role the Kubernetes permissions, and
+you never ask for them on your own initiative: only when the steps call for it,
+first tell the person what they cover: GoShip can then create Kubernetes
+clusters in the project, and through Google's API it changes and deletes only
+the clusters whose name starts with `goship-`; inside a cluster Google gives no
+way to limit access by name, so the role's Kubernetes permissions hold in every
+Kubernetes cluster of the project. Only after their yes, give them `goship
+cloud connect gcp --kubernetes` (with `--gcp-project` as `steps` writes it) to
+run in their terminal; the script names the project's other clusters before it
+changes anything. A failed installation with `failure_code:
+account_needs_update`, or a refusal or `resize_message` saying the connection
+does not allow Kubernetes clusters yet, is the same update: the same words and
+the same yes, then `goship_retry_cluster` (or the scale again). "Kubernetes clusters are coming
 soon" or "this GoShip does not offer Kubernetes clusters yet" means it is not
 offered yet: say so, offer one machine or a server of their own, and never
 retry.
