@@ -130,10 +130,10 @@ type KubernetesOptionsArgs struct {
 type KubernetesOptionsView struct {
 	portal.KubernetesOptions
 	// Declared again over the embedded fields only to describe them.
-	OtherClusters      []string `json:"other_clusters,omitzero" jsonschema:"when ready: the project's clusters GoShip did not create (at most 20). Google gives no way to limit GoShip's access inside a cluster by name, so GoShip's role can administer these too: name them to the person and get a yes before creating a cluster, or suggest a project of its own. [] means there are none; absent means they could not be listed"`
-	OtherClustersTotal *int     `json:"other_clusters_total,omitempty" jsonschema:"how many clusters GoShip did not create the project holds in all; more than other_clusters lists when it is larger"`
-	Steps      []string          `json:"steps,omitempty" jsonschema:"when ready is false: what the person does to update the connection, to give them as written (goship cloud connect needs their browser)"`
-	GoShipBand *deploy.BandQuote `json:"goship_band,omitempty" jsonschema:"when size and nodes were given: what GoShip charges a month (at: the band of nodes; up_to: the band max_nodes can reach by itself; error: why the price could not be read, never to be guessed); summary is the line to tell the person"`
+	OtherClusters      []string          `json:"other_clusters,omitzero" jsonschema:"when ready: the project's clusters GoShip did not create (at most 20). Google gives no way to limit GoShip's access inside a cluster by name, so GoShip's role can administer these too: name them to the person and get a yes before creating a cluster, or suggest a project of its own. [] means there are none; absent means they could not be listed"`
+	OtherClustersTotal *int              `json:"other_clusters_total,omitempty" jsonschema:"how many clusters GoShip did not create the project holds in all; more than other_clusters lists when it is larger"`
+	Steps              []string          `json:"steps,omitempty" jsonschema:"when ready is false: what the person does to update the connection, to give them as written (goship cloud connect needs their browser)"`
+	GoShipBand         *deploy.BandQuote `json:"goship_band,omitempty" jsonschema:"when size and nodes were given: what GoShip charges a month (at: the band of nodes; up_to: the band max_nodes can reach by itself; error: why the price could not be read, never to be guessed); summary is the line to tell the person"`
 }
 
 func (r *registry) clusters() {
