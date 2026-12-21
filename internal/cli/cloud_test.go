@@ -890,6 +890,7 @@ const (
 type gcpCalls struct {
 	begins, polls int
 	connectBody   map[string]any
+	beginBody     string
 }
 
 func gcpAPI(t *testing.T, statuses []string) *gcpCalls {
@@ -913,6 +914,8 @@ func gcpAPIWithCommand(t *testing.T, statuses []string, command string) *gcpCall
 			w.Write([]byte(gcpProviderJSON)) //nolint:errcheck
 		case "POST /api/v1/orgs/acme/cloud-accounts/gcp/connect":
 			calls.begins++
+			b, _ := io.ReadAll(r.Body)
+			calls.beginBody = string(b)
 			w.Write(begin) //nolint:errcheck
 		case "GET /api/v1/orgs/acme/cloud-accounts/connect/" + gcpTicket:
 			s := statuses[min(calls.polls, len(statuses)-1)]
@@ -1091,6 +1094,156 @@ func TestCloudConnectGCPRefusesWhatItCannotDo(t *testing.T) {
 		}
 		if calls.begins != 0 || len(env.ran) != 0 {
 			t.Errorf("%s: began %d connects, ran %q", name, calls.begins, env.ran)
+		}
+	}
+}
+
+const gcpKubernetesCommand = "curl -fsSL https://goship.sh/gcp/connect-kubernetes.sh | bash -s -- org-1 " + gcpTicket
+
+func TestCloudConnectGCPKubernetesAsksAndRunsTheKubernetesScript(t *testing.T) {
+	env := stubGCPEnv(t, "dev@acme.test")
+	calls := gcpAPIWithCommand(t, []string{"done"}, gcpKubernetesCommand)
+	out, stderr, err := runWithStderr(t, context.Background(), strings.NewReader("y\n"), "cloud", "connect", "gcp", "--kubernetes", "--gcp-project", "acme-prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls.beginBody != `{"kubernetes":true}` {
+		t.Errorf("begin body = %q", calls.beginBody)
+	}
+	if len(env.ran) != 1 || env.ran[0] != gcpKubernetesCommand+" --project acme-prod" {
+		t.Errorf("ran %q", env.ran)
+	}
+	for _, want := range []string{
+		"changes and deletes only the clusters whose name starts with goship-",
+		"hold in every Kubernetes cluster of the project",
+	} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr must say what the permissions cover (%q): %q", want, stderr)
+		}
+	}
+	if !strings.Contains(out, "Connected Google Cloud") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestCloudConnectGCPKubernetesInCloudShellSaysWhatThePermissionsCover(t *testing.T) {
+	env := stubGCPEnv(t, "")
+	gcpAPIWithCommand(t, []string{"done"}, gcpKubernetesCommand)
+	_, stderr, err := runWithStderr(t, context.Background(), strings.NewReader(""), "cloud", "connect", "gcp", "--kubernetes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env.opened == "" || !strings.Contains(stderr, gcpKubernetesCommand) || !strings.Contains(stderr, "every Kubernetes cluster of the project") {
+		t.Errorf("opened %q, stderr %q", env.opened, stderr)
+	}
+}
+
+func TestCloudConnectGCPWithoutKubernetesSendsNoBody(t *testing.T) {
+	stubGCPEnv(t, "dev@acme.test")
+	calls := gcpAPI(t, []string{"done"})
+	if _, _, err := runWithStderr(t, context.Background(), strings.NewReader("y\n"), "cloud", "connect", "gcp"); err != nil {
+		t.Fatal(err)
+	}
+	if calls.beginBody != "" {
+		t.Errorf("begin body = %q, want none", calls.beginBody)
+	}
+}
+
+// An older GoShip ignores the ask and answers the plain script: running it
+// would connect without what was asked for.
+func TestCloudConnectGCPKubernetesRefusesThePlainScript(t *testing.T) {
+	for _, gcloud := range []string{"dev@acme.test", ""} {
+		env := stubGCPEnv(t, gcloud)
+		calls := gcpAPI(t, []string{"done"})
+		_, stderr, err := runWithStderr(t, context.Background(), strings.NewReader("y\n"), "cloud", "connect", "gcp", "--kubernetes")
+		if err == nil || err.Error() != "this GoShip does not offer Kubernetes clusters on Google Cloud yet" {
+			t.Errorf("gcloud %q: error = %v", gcloud, err)
+		}
+		if len(env.ran) != 0 || env.opened != "" || calls.polls != 0 || strings.Contains(stderr, gcpCommand) {
+			t.Errorf("gcloud %q: ran %q, opened %q, polled %d, stderr %q: nothing may run or be shown", gcloud, env.ran, env.opened, calls.polls, stderr)
+		}
+	}
+}
+
+func TestCloudConnectGCPRefusesTheKubernetesScriptUnasked(t *testing.T) {
+	for _, gcloud := range []string{"dev@acme.test", ""} {
+		env := stubGCPEnv(t, gcloud)
+		calls := gcpAPIWithCommand(t, []string{"done"}, gcpKubernetesCommand)
+		_, stderr, err := runWithStderr(t, context.Background(), strings.NewReader("y\n"), "cloud", "connect", "gcp")
+		if err == nil || !strings.Contains(err.Error(), "unexpected shape") {
+			t.Errorf("gcloud %q: error = %v, want the unexpected-shape refusal", gcloud, err)
+		}
+		if len(env.ran) != 0 || env.opened != "" || calls.polls != 0 || strings.Contains(stderr, gcpKubernetesCommand) {
+			t.Errorf("gcloud %q: ran %q, opened %q, polled %d, stderr %q", gcloud, env.ran, env.opened, calls.polls, stderr)
+		}
+	}
+}
+
+func TestCloudConnectGCPKubernetesRefusesAnUnexpectedSetupCommand(t *testing.T) {
+	for name, command := range map[string]string{
+		"chained":      gcpKubernetesCommand + "; rm -rf /",
+		"other script": "curl -fsSL https://goship.sh/gcp/connect-kubernetes.sh.evil | bash -s -- org-1 " + gcpTicket,
+	} {
+		env := stubGCPEnv(t, "dev@acme.test")
+		gcpAPIWithCommand(t, []string{"done"}, command)
+		_, _, err := runWithStderr(t, context.Background(), strings.NewReader("y\n"), "cloud", "connect", "gcp", "--kubernetes")
+		if err == nil || !strings.Contains(err.Error(), "unexpected shape") || len(env.ran) != 0 {
+			t.Errorf("%s: error = %v, ran %q", name, err, env.ran)
+		}
+	}
+}
+
+func TestCloudConnectGCPKubernetesShowsThePortalsRefusal(t *testing.T) {
+	env := stubGCPEnv(t, "dev@acme.test")
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/cloud/providers":
+			w.Write([]byte(gcpProviderJSON)) //nolint:errcheck
+		case "POST /api/v1/orgs/acme/cloud-accounts/gcp/connect":
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":"Kubernetes on Google Cloud is coming soon","code":"invalid_request"}`)) //nolint:errcheck
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	})
+	_, _, err := runWithStderr(t, context.Background(), strings.NewReader("y\n"), "cloud", "connect", "gcp", "--kubernetes")
+	if err == nil || err.Error() != "Kubernetes on Google Cloud is coming soon" || len(env.ran) != 0 {
+		t.Errorf("error = %v, ran %q", err, env.ran)
+	}
+}
+
+func TestCloudConnectKubernetesRefusesWhatItCannotDo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"another provider": {[]string{"cloud", "connect", "aws", "--kubernetes"}, "--kubernetes only applies to Google Cloud (gcp)"},
+		"project number":   {[]string{"cloud", "connect", "gcp", "--kubernetes", "--project-number", "123456789"}, "--kubernetes runs GoShip's setup script, so it does not work with --project-number"},
+	} {
+		stubGCPEnv(t, "dev@acme.test")
+		requests := 0
+		stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+			requests++
+			w.WriteHeader(http.StatusTeapot)
+		})
+		_, err := run(t, "y\n", tc.args...)
+		if err == nil || err.Error() != tc.want {
+			t.Errorf("%s: error = %v, want %q", name, err, tc.want)
+		}
+		if requests != 0 {
+			t.Errorf("%s: %d requests, want none", name, requests)
+		}
+	}
+}
+
+func TestCloudConnectHelpSaysWhatKubernetesCovers(t *testing.T) {
+	out, err := run(t, "", "cloud", "connect", "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"--kubernetes", "changes and deletes only the clusters whose name starts with goship-", "every Kubernetes cluster of the project"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("help lacks %q:\n%s", want, out)
 		}
 	}
 }

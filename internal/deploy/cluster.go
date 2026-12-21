@@ -177,6 +177,16 @@ var GCPProjectID = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 // link.
 var awsRegion = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]+$`)
 
+// GCPKubernetesConnect gives a Google Cloud connection the Kubernetes
+// permissions from the terminal.
+const GCPKubernetesConnect = "goship cloud connect gcp --kubernetes"
+
+// GCPKubernetesScope is what the Kubernetes permissions of GoShip's role
+// cover in a Google Cloud project, said before they are asked for.
+const GCPKubernetesScope = "GoShip can then create Kubernetes clusters in the project, and through Google's API it changes and deletes " +
+	"only the clusters whose name starts with goship-. Inside a cluster Google gives no way to limit access by name, " +
+	"so the role's Kubernetes permissions hold in every Kubernetes cluster of the project."
+
 // AccountUpdateSteps are the lines that say how to give a cloud account's
 // connection what a feature needs, the update the API answered with;
 // account is the connection's label. Each is one clean line, whatever the
