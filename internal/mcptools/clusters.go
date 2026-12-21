@@ -129,6 +129,9 @@ type KubernetesOptionsArgs struct {
 // the provider runs, or how its connection is updated first.
 type KubernetesOptionsView struct {
 	portal.KubernetesOptions
+	// Declared again over the embedded fields only to describe them.
+	OtherClusters      []string `json:"other_clusters,omitzero" jsonschema:"when ready: the project's clusters GoShip did not create (at most 20). Google gives no way to limit GoShip's access inside a cluster by name, so GoShip's role can administer these too: name them to the person and get a yes before creating a cluster, or suggest a project of its own. [] means there are none; absent means they could not be listed"`
+	OtherClustersTotal *int     `json:"other_clusters_total,omitempty" jsonschema:"how many clusters GoShip did not create the project holds in all; more than other_clusters lists when it is larger"`
 	Steps      []string          `json:"steps,omitempty" jsonschema:"when ready is false: what the person does to update the connection, to give them as written (goship cloud connect needs their browser)"`
 	GoShipBand *deploy.BandQuote `json:"goship_band,omitempty" jsonschema:"when size and nodes were given: what GoShip charges a month (at: the band of nodes; up_to: the band max_nodes can reach by itself; error: why the price could not be read, never to be guessed); summary is the line to tell the person"`
 }
@@ -251,7 +254,7 @@ func (r *registry) clusters() {
 			}
 			return msgf("Cluster %s is changing (%s). goship_get_cluster shows its stage.", in.Cluster, strings.Join(change, ", "))
 		})
-	orgTool(r, "goship_list_kubernetes_options", "List what a connected cloud account offers for a Kubernetes cluster the provider runs (goship_create_cluster with kubernetes): the zones, and for a zone given as region the nodes' machine types with the provider's prices, the Kubernetes version and the provider's fixed costs for the cluster itself; with size and nodes too, goship_band is what GoShip charges a month (and with max_nodes the band the cluster can reach). ready false means the account's connection must be updated first: steps says how. Rate limited: on 429 wait, do not loop.", read,
+	orgTool(r, "goship_list_kubernetes_options", "List what a connected cloud account offers for a Kubernetes cluster the provider runs (goship_create_cluster with kubernetes): the zones, and for a zone given as region the nodes' machine types with the provider's prices, the Kubernetes version and the provider's fixed costs for the cluster itself; with size and nodes too, goship_band is what GoShip charges a month (and with max_nodes the band the cluster can reach). ready false means the account's connection must be updated first: steps says how. other_clusters names the project's clusters GoShip did not create: GoShip's role can administer those too, so name them to the person and get a yes before goship_create_cluster. Rate limited: on 429 wait, do not loop.", read,
 		func(ctx context.Context, c *portal.Client, org string, in KubernetesOptionsArgs) (KubernetesOptionsView, error) {
 			if in.Nodes < 0 {
 				return KubernetesOptionsView{}, errors.New("nodes must be at least 1")
@@ -278,7 +281,7 @@ func (r *registry) clusters() {
 			if err != nil {
 				return KubernetesOptionsView{}, err
 			}
-			v := KubernetesOptionsView{KubernetesOptions: *o}
+			v := KubernetesOptionsView{KubernetesOptions: *o, OtherClusters: o.OtherClusters, OtherClustersTotal: o.OtherClustersTotal}
 			if !o.Ready {
 				v.Steps = deploy.KubernetesUpdateLines(acc, o, c.DashboardURL(), org)
 				return v, nil

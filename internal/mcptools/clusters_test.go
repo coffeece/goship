@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -784,6 +785,52 @@ func TestListKubernetesOptionsTool(t *testing.T) {
 	cs = session(t, fakeClients{url: kubernetesAPI(t, notFound, &calls), token: "tok", org: "acme"}, Options{})
 	if res := call(t, cs, "goship_list_kubernetes_options", map[string]any{"cloud_account": "acme-gcp"}); !res.IsError || !strings.Contains(text(res), "this GoShip does not offer Kubernetes clusters yet") {
 		t.Errorf("isError=%v %q", res.IsError, text(res))
+	}
+}
+
+// The project's clusters GoShip did not create reach the agent as the API
+// sent them, with what they mean, so it can name them before a create.
+func TestListKubernetesOptionsCarriesTheOtherClusters(t *testing.T) {
+	tl := toolsByName(t, Options{})["goship_list_kubernetes_options"]
+	if tl == nil {
+		t.Fatal("goship_list_kubernetes_options is not registered")
+	}
+	for _, want := range []string{"other_clusters", "did not create", "administer"} {
+		if !strings.Contains(tl.Description, want) {
+			t.Errorf("description lacks %q: %s", want, tl.Description)
+		}
+	}
+	out, _ := json.Marshal(tl.OutputSchema)
+	for _, want := range []string{`"other_clusters"`, `"other_clusters_total"`, "GoShip did not create", "could not be listed"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("output schema lacks %q: %s", want, out)
+		}
+	}
+
+	for _, tc := range []struct{ extra, want string }{
+		{`"other_clusters":["legacy","staging-old"],"other_clusters_total":23,`, `{"other_clusters":["legacy","staging-old"],"other_clusters_total":23}`},
+		{`"other_clusters":[],"other_clusters_total":0,`, `{"other_clusters":[],"other_clusters_total":0}`},
+		{``, `{}`},
+	} {
+		var calls []string
+		answer := func(w http.ResponseWriter, _ *http.Request) {
+			w.Write([]byte(strings.Replace(k8sOptions, `{"ready":true,`, `{"ready":true,`+tc.extra, 1))) //nolint:errcheck
+		}
+		cs := session(t, fakeClients{url: kubernetesAPI(t, answer, &calls), token: "tok", org: "acme"}, Options{})
+		res := call(t, cs, "goship_list_kubernetes_options", map[string]any{"cloud_account": "acme-gcp"})
+		if res.IsError {
+			t.Fatal(text(res))
+		}
+		got := structured(t, res)
+		var want map[string]any
+		json.Unmarshal([]byte(tc.want), &want) //nolint:errcheck
+		for _, k := range []string{"other_clusters", "other_clusters_total"} {
+			g, gok := got[k]
+			w, wok := want[k]
+			if gok != wok || !reflect.DeepEqual(g, w) {
+				t.Errorf("%q: %s = %v (present %v), want %v (present %v)", tc.extra, k, g, gok, w, wok)
+			}
+		}
 	}
 }
 
