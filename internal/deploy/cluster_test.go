@@ -170,7 +170,6 @@ func TestKubernetesUpdateHint(t *testing.T) {
 }
 
 func TestOtherClustersNotice(t *testing.T) {
-	total := func(n int) *int { return &n }
 	const rest = ". Google gives no way to limit GoShip's access inside a cluster by name, so GoShip's role can administer these too. " +
 		"Use a project of its own for GoShip's clusters if that matters to you."
 	for _, tc := range []struct {
@@ -179,11 +178,11 @@ func TestOtherClustersNotice(t *testing.T) {
 		want  string
 	}{
 		{nil, nil, ""},
-		{[]string{}, total(0), ""},
-		{[]string{"legacy"}, total(1), "This project has clusters GoShip did not create: legacy" + rest},
+		{[]string{}, new(0), ""},
+		{[]string{"legacy"}, new(1), "This project has clusters GoShip did not create: legacy" + rest},
 		{[]string{"legacy", "staging-old"}, nil, "This project has clusters GoShip did not create: legacy, staging-old" + rest},
-		{[]string{"a", "b"}, total(5), "This project has clusters GoShip did not create: a, b and 3 more" + rest},
-		{[]string{"a", "b"}, total(1), "This project has clusters GoShip did not create: a, b" + rest},
+		{[]string{"a", "b"}, new(5), "This project has clusters GoShip did not create: a, b and 3 more" + rest},
+		{[]string{"a", "b"}, new(1), "This project has clusters GoShip did not create: a, b" + rest},
 	} {
 		o := &portal.KubernetesOptions{Ready: true, OtherClusters: tc.names, OtherClustersTotal: tc.total}
 		if got := OtherClustersNotice(o); got != tc.want {

@@ -43,8 +43,8 @@ func TestKubernetesOptionsKeepsOtherClustersAbsentApartFromEmpty(t *testing.T) {
 		total     *int
 		roundTrip string
 	}{
-		{`{"ready":true,"other_clusters":["legacy","prod-old"],"other_clusters_total":23}`, []string{"legacy", "prod-old"}, false, intp(23), `{"ready":true,"other_clusters":["legacy","prod-old"],"other_clusters_total":23}`},
-		{`{"ready":true,"other_clusters":[],"other_clusters_total":0}`, []string{}, false, intp(0), `{"ready":true,"other_clusters":[],"other_clusters_total":0}`},
+		{`{"ready":true,"other_clusters":["legacy","prod-old"],"other_clusters_total":23}`, []string{"legacy", "prod-old"}, false, new(23), `{"ready":true,"other_clusters":["legacy","prod-old"],"other_clusters_total":23}`},
+		{`{"ready":true,"other_clusters":[],"other_clusters_total":0}`, []string{}, false, new(0), `{"ready":true,"other_clusters":[],"other_clusters_total":0}`},
 		{`{"ready":true}`, nil, true, nil, `{"ready":true}`},
 	} {
 		c := serve(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -70,8 +70,6 @@ func TestKubernetesOptionsKeepsOtherClustersAbsentApartFromEmpty(t *testing.T) {
 		}
 	}
 }
-
-func intp(n int) *int { return &n }
 
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
