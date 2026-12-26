@@ -41,7 +41,22 @@ type Cluster struct {
 	ResizeFrom    string `json:"resize_from,omitempty"`
 	ResizeTarget  string `json:"resize_target,omitempty"`
 	ResizeMessage string `json:"resize_message,omitempty"`
-	CloudAccount  *struct {
+
+	// A Kubernetes cluster the cloud provider runs (Type "managed"): the
+	// nodes asked for, NodeMin != NodeMax meaning it scales between them;
+	// NodesReady only on a single read, 0 when unread. CloudClusterID is its
+	// name at the provider and HealthCode the one condition to tell about.
+	APIEndpoint       string `json:"api_endpoint,omitempty"`
+	CloudClusterID    string `json:"cloud_cluster_id,omitempty"`
+	NodeCount         int    `json:"node_count,omitempty"`
+	NodeMin           int    `json:"node_min,omitempty"`
+	NodeMax           int    `json:"node_max,omitempty"`
+	NodesReady        int    `json:"nodes_ready,omitempty"`
+	KubernetesVersion string `json:"kubernetes_version,omitempty"`
+	CanScale          bool   `json:"can_scale,omitempty"`
+	HealthCode        string `json:"health_code,omitempty"`
+
+	CloudAccount *struct {
 		ID       string `json:"id"`
 		Provider string `json:"provider"`
 		Label    string `json:"label"`
@@ -133,6 +148,12 @@ type CreateClusterRequest struct {
 	// Server asks for a command to run on a server you already have, instead
 	// of an address and a key.
 	Server bool `json:"server,omitempty"`
+	// Kind "kubernetes" asks for a Kubernetes cluster the cloud provider runs
+	// in the account, with Nodes nodes; MaxNodes above Nodes lets it scale up
+	// to that many, 0 is a fixed pool.
+	Kind     string `json:"kind,omitempty"`
+	Nodes    int    `json:"nodes,omitempty"`
+	MaxNodes int    `json:"max_nodes,omitempty"`
 }
 
 func (c *Client) Clusters(ctx context.Context, org string) ([]Cluster, error) {
@@ -178,7 +199,37 @@ func (c *Client) ClusterSizes(ctx context.Context, org, id string) ([]ResizeOpti
 	return sizes, c.get(ctx, clustersPath(org, "/"+esc(id)+"/sizes"), &sizes)
 }
 
+// ScaleClusterRequest changes a managed cluster's node pool: only the fields
+// given change. MaxNodes 0 turns scaling off, so it is a pointer.
+type ScaleClusterRequest struct {
+	Nodes    *int   `json:"nodes,omitempty"`
+	MaxNodes *int   `json:"max_nodes,omitempty"`
+	Size     string `json:"size,omitempty"`
+}
+
+func (c *Client) ScaleCluster(ctx context.Context, org, id string, req ScaleClusterRequest) (*Cluster, error) {
+	var cl Cluster
+	return &cl, c.post(ctx, clustersPath(org, "/"+esc(id)+"/scale"), req, &cl)
+}
+
 func (c *Client) ResizeCluster(ctx context.Context, org, id, size string) (*Cluster, error) {
 	var cl Cluster
 	return &cl, c.post(ctx, clustersPath(org, "/"+esc(id)+"/resize"), map[string]string{"size": size}, &cl)
+}
+
+// ClusterBand is one band of what GoShip charges for an organization's own
+// cluster: a total of up to MaxVCPU vCPUs, 0 for no ceiling. The list holds
+// active bands only.
+type ClusterBand struct {
+	Slug        string `json:"slug"`
+	DisplayName string `json:"display_name"`
+	MaxVCPU     int    `json:"max_vcpu"`
+	PriceCents  int    `json:"price_cents"`
+	Currency    string `json:"currency"`
+}
+
+// ClusterBands is the public band catalogue.
+func (c *Client) ClusterBands(ctx context.Context) ([]ClusterBand, error) {
+	var bands []ClusterBand
+	return bands, c.get(ctx, "/cluster-bands", &bands)
 }

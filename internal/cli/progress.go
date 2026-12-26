@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/coffeece/goship/internal/deploy"
 	"github.com/coffeece/goship/internal/portal"
 	"golang.org/x/term"
 )
@@ -36,11 +36,21 @@ var stepTitles = map[string]string{
 	"testing_ports":    "Testing the connection",
 	"registering":      "Registering with GoShip",
 	"measuring":        "Measuring capacity",
+
+	// A Kubernetes cluster the provider runs: its installation, then a scale.
+	"creating_cluster":    "Creating the cluster",
+	"connecting":          "Connecting to the cluster",
+	"installing_platform": "Installing GoShip's services",
+	"waiting_address":     "Waiting for the public address",
+	"changing_nodes":      "Changing the nodes",
+	"waiting_cluster":     "Waiting for the cluster",
 }
 
-// clusterStages are the stages a cluster's installation can show.
+// clusterStages are the stages a cluster's installation or scale can show.
 var clusterStages = []string{"creating_machine", "waiting_ssh", "waiting_server", "checking_server",
-	"installing_k3s", "installing_build", "testing_ports", "registering", "measuring"}
+	"creating_cluster", "connecting", "installing_platform", "waiting_address",
+	"installing_k3s", "installing_build", "testing_ports", "registering", "measuring",
+	"changing_nodes", "waiting_cluster"}
 
 // minTitleWidth is the columns a step's title takes in a live row.
 const minTitleWidth = 12
@@ -562,7 +572,7 @@ func tail(lines []string, n int) []string {
 	return out
 }
 
-var escapeSeq = regexp.MustCompile(`\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|.)`)
+var escapeSeq = deploy.EscapeSequence
 
 // printable is a line of output as one row of the live area can hold it: no
 // escapes of its own, no control characters (bidirectional ones included),
@@ -592,9 +602,7 @@ func printable(s string) string {
 
 // bidiControl says r reorders the text around it on screen, which could make
 // a line read as something it is not.
-func bidiControl(r rune) bool {
-	return r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 || r == 0x200e || r == 0x200f || r == 0x061c
-}
+var bidiControl = deploy.BidiControl
 
 // printableText is printable for a text of several lines, a server's output
 // for one: each line cleaned, the line breaks kept.

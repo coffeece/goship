@@ -98,7 +98,7 @@ func newVolumeCmd(app *App) *cobra.Command {
 	}
 	var plan string
 	var size int
-	create.Flags().StringVar(&plan, "plan", "byon-local", "byon-local or do-block-storage")
+	create.Flags().StringVar(&plan, "plan", "byon-local", "byon-local (a server or cloud machine of yours), do-block-storage (a DigitalOcean machine with block storage) or gcp-disk (a Kubernetes cluster run by Google Cloud); a plan the cluster does not offer is refused with the plans it offers")
 	create.Flags().IntVar(&size, "size", 5, "capacity in GiB")
 	create.RunE = targetRunE(app, func(cmd *cobra.Command, t Target, args []string) error {
 		v, err := app.Portal().CreateVolume(cmd.Context(), t.Org, t.Project, t.Environment, args[0], plan, size)

@@ -643,3 +643,238 @@ func TestInfoPointsAtTheDetails(t *testing.T) {
 		t.Errorf("points at details there are none of:\n%s", out)
 	}
 }
+
+const managedCluster = `{"id":"c1","name":"prod","type":"managed","status":"active","host":"203.0.113.9","cloud_provider":"gcp",` +
+	`"cloud_region":"southamerica-east1-a","cloud_size":"e2-standard-2","node_count":2,"node_min":2,"node_max":4,"nodes_ready":2,` +
+	`"kubernetes_version":"1.36.4-gke.200","can_scale":true,"cloud_cluster_id":"goship-prod","health_code":"unreachable"}`
+
+func TestClusterInfoOfAManagedCluster(t *testing.T) {
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/orgs/acme/clusters":
+			w.Write([]byte(managedClusters)) //nolint:errcheck
+		case "/api/v1/orgs/acme/clusters/c1":
+			w.Write([]byte(managedCluster)) //nolint:errcheck
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+
+	out, err := run(t, "", "cluster", "info", "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		"kubernetes (gcp)",
+		"Provider: Google Cloud\n", "Region: southamerica-east1-a\n", "Machine type: e2-standard-2\n",
+		"Nodes: 2 of 2 ready, scales to 4\n", "Kubernetes: 1.36.4-gke.200\n", "Name at the provider: goship-prod\n",
+		"Health: GoShip cannot reach this cluster right now.\n",
+	} {
+		if !strings.Contains(out, s) {
+			t.Errorf("missing %q:\n%s", s, out)
+		}
+	}
+
+	out, err = run(t, "", "cluster", "info", "prod", "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	var want map[string]any
+	json.Unmarshal([]byte(managedCluster), &want) //nolint:errcheck
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("json %s = %v, want %v", k, got[k], v)
+		}
+	}
+}
+
+// A machine's info has none of a managed cluster's lines.
+func TestClusterInfoOfAMachineHasNoManagedLines(t *testing.T) {
+	infoAPI(t, `{"id":"c1","name":"prod-1","type":"vps","status":"active","cloud_provider":"gcp","cloud_region":"southamerica-east1","cloud_size":"e2-medium"}`)
+	out, err := run(t, "", "cluster", "info", "prod-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"Provider:", "Nodes:", "Kubernetes:", "Health:", "kubernetes ("} {
+		if strings.Contains(out, s) {
+			t.Errorf("unexpected %q:\n%s", s, out)
+		}
+	}
+}
+
+func TestClustersShowAManagedClusterAsKubernetes(t *testing.T) {
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"id":"c1","name":"prod","type":"managed","status":"active","cloud_provider":"gcp"},` + //nolint:errcheck
+			`{"id":"c2","name":"other","type":"managed","status":"active"},{"id":"n1","name":"vulcan","type":"vps","status":"active"}]`))
+	})
+	out, err := run(t, "", "clusters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range [][]string{{"prod", "kubernetes (gcp)"}, {"other", "managed"}, {"vulcan", "vps"}} {
+		found := false
+		for l := range strings.SplitSeq(out, "\n") {
+			if strings.Contains(l, " "+want[0]+" ") && strings.Contains(l, " "+want[1]+" ") {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("no row %v:\n%s", want, out)
+		}
+	}
+
+	out, err = run(t, "", "clusters", "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `"type": "managed"`) || strings.Contains(out, "kubernetes (") {
+		t.Errorf("json = %s", out)
+	}
+}
+
+// rmAPI answers the cluster list and records the removal's method, path and body.
+func rmAPI(t *testing.T, list string, deleted *string, body *map[string]any) {
+	t.Helper()
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/orgs/acme/clusters":
+			w.Write([]byte(list)) //nolint:errcheck
+		case r.Method == http.MethodDelete:
+			*deleted = r.Method + " " + r.URL.Path
+			json.NewDecoder(r.Body).Decode(body) //nolint:errcheck
+			w.WriteHeader(http.StatusAccepted)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+}
+
+func TestClusterRemoveOfAManagedClusterAsksAndSendsDestroy(t *testing.T) {
+	var deleted string
+	var body map[string]any
+	rmAPI(t, managedClusters, &deleted, &body)
+
+	out, stderr, err := runWithStderr(t, context.Background(), strings.NewReader("y\n"), "cluster", "rm", "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stderr, `Remove cluster "prod" of acme? This deletes it in your Google Cloud account, with its load balancer and disks. [y/N]`) {
+		t.Errorf("stderr = %q", stderr)
+	}
+	if deleted != "DELETE /api/v1/orgs/acme/clusters/c1" || body["destroy_server"] != true {
+		t.Errorf("request = %s %v", deleted, body)
+	}
+	if !strings.Contains(out, "Cluster prod is being deleted in your Google Cloud account; this can take up to half an hour. `goship clusters` shows when it is gone.") {
+		t.Errorf("out = %q", out)
+	}
+}
+
+func TestClusterRemoveOfAManagedClusterNeedsDestroyServerWhenNotAsked(t *testing.T) {
+	var deleted string
+	var body map[string]any
+	rmAPI(t, managedClusters, &deleted, &body)
+
+	_, err := run(t, "", "--yes", "cluster", "rm", "prod")
+	want := "removing cluster prod deletes it in your Google Cloud account, with its load balancer and disks; add --destroy-server to remove it without being asked"
+	if err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+	if deleted != "" {
+		t.Errorf("removed without --destroy-server: %s", deleted)
+	}
+
+	if _, err := run(t, "", "--yes", "cluster", "rm", "prod", "--destroy-server"); err != nil {
+		t.Fatal(err)
+	}
+	if deleted != "DELETE /api/v1/orgs/acme/clusters/c1" || body["destroy_server"] != true {
+		t.Errorf("request = %s %v", deleted, body)
+	}
+}
+
+func TestClusterRemoveOfAMachineIsUnchanged(t *testing.T) {
+	var deleted string
+	var body map[string]any
+	rmAPI(t, managedClusters, &deleted, &body)
+
+	out, stderr, err := runWithStderr(t, context.Background(), strings.NewReader("y\n"), "cluster", "rm", "vulcan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stderr, `Disconnect cluster "vulcan" of acme? [y/N]`) {
+		t.Errorf("stderr = %q", stderr)
+	}
+	if deleted != "DELETE /api/v1/orgs/acme/clusters/n1" || body["destroy_server"] != false {
+		t.Errorf("request = %s %v", deleted, body)
+	}
+	if !strings.Contains(out, "Cluster vulcan disconnected.") {
+		t.Errorf("out = %q", out)
+	}
+
+	deleted = ""
+	if _, err := run(t, "", "--yes", "cluster", "rm", "vulcan"); err != nil || deleted == "" {
+		t.Errorf("--yes on a machine: err = %v, deleted = %q", err, deleted)
+	}
+}
+
+const needsUpdateSentence = "Your Google Cloud connection does not allow Kubernetes clusters yet. On the Add cluster page, choose this account and Kubernetes, run by Google Cloud, to update it; if the page offers no update, reconnect it in Settings, Cloud accounts. Then try again."
+
+// An installation Google refused for the connection's permissions says how
+// to give them from the terminal, after the API's own sentence.
+func TestClusterInfoOfAClusterWhoseConnectionNeedsTheKubernetesUpdate(t *testing.T) {
+	for _, provider := range []string{"gcp", "aws"} {
+		stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/v1/orgs/acme/clusters":
+				w.Write([]byte(managedClusters)) //nolint:errcheck
+			case "/api/v1/orgs/acme/clusters/c1":
+				w.Write([]byte(`{"id":"c1","name":"prod","type":"managed","status":"error","cloud_provider":"` + provider + `","failure_code":"account_needs_update",` + //nolint:errcheck
+					`"error_message":"` + needsUpdateSentence + `","can_retry":true}`))
+			default:
+				t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			}
+		})
+		out, err := run(t, "", "cluster", "info", "prod")
+		if err != nil {
+			t.Fatal(err)
+		}
+		const hint = "Update the connection from the terminal: goship cloud connect gcp --kubernetes\n"
+		want := "Failure: account_needs_update\n" + needsUpdateSentence + "\n"
+		if provider == "gcp" {
+			want += hint
+		}
+		if !strings.Contains(out, want+"Try again: goship cluster retry prod\n") {
+			t.Errorf("%s: output:\n%s", provider, out)
+		}
+		if provider != "gcp" && strings.Contains(out, "cloud connect gcp") {
+			t.Errorf("%s: a Google hint on another provider:\n%s", provider, out)
+		}
+	}
+}
+
+// A removal that stopped halfway names what is left and is done again with rm.
+func TestClusterInfoOfAManagedClusterWhoseRemovalFailed(t *testing.T) {
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/orgs/acme/clusters":
+			w.Write([]byte(managedClusters)) //nolint:errcheck
+		case "/api/v1/orgs/acme/clusters/c1":
+			w.Write([]byte(`{"id":"c1","name":"prod","type":"managed","status":"error","cloud_provider":"gcp","failure_code":"removal_failed",` + //nolint:errcheck
+				`"error_message":"GoShip could not delete everything.","failure_details":"disk pvc-1\nload balancer a1"}`))
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+	out, err := run(t, "", "cluster", "info", "prod", "--details")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"Failure: removal_failed\nGoShip could not delete everything.\n", "Remove again: goship cluster rm prod\n", "disk pvc-1\nload balancer a1"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("missing %q:\n%s", s, out)
+		}
+	}
+}

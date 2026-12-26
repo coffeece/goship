@@ -51,18 +51,41 @@ var gcloudAccount = func(ctx context.Context) string {
 }
 
 var runSetup = func(ctx context.Context, command string, stdout, stderr io.Writer) error {
-	c := exec.CommandContext(ctx, "bash", "-c", command) //nolint:gosec // callers only pass a command that matched gcpSetupCommand
+	c := exec.CommandContext(ctx, "bash", "-c", command) //nolint:gosec // callers only pass a command checkGCPSetupCommand accepted
 	c.Stdout, c.Stderr = stdout, stderr
 	return c.Run()
 }
 
-// gcpProjectID is Google's own rule for a project id. It is checked because
-// --gcp-project is appended to a shell command.
-var gcpProjectID = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+// gcpProjectID is checked because --gcp-project is appended to a shell
+// command.
+var gcpProjectID = deploy.GCPProjectID
 
-// gcpSetupCommand is the one shape of setup command the CLI will pipe into
-// bash; anything else from the API is refused unrun.
-var gcpSetupCommand = regexp.MustCompile(`^curl -fsSL https?://[A-Za-z0-9.-]+(:[0-9]+)?/gcp/connect\.sh \| bash -s -- [a-z0-9-]+ [a-f0-9]{64}( --project [a-z][a-z0-9-]{4,28}[a-z0-9])?$`)
+// gcpSetupCommand and gcpKubernetesSetupCommand are the one shape of setup
+// command the CLI will show or pipe into bash, for a plain connect and one
+// that asked for the Kubernetes permissions; anything else from the API is
+// refused unrun.
+var (
+	gcpSetupCommand           = gcpSetupShape("connect")
+	gcpKubernetesSetupCommand = gcpSetupShape("connect-kubernetes")
+)
+
+func gcpSetupShape(script string) *regexp.Regexp {
+	return regexp.MustCompile(`^curl -fsSL https?://[A-Za-z0-9.-]+(:[0-9]+)?/gcp/` + script + `\.sh \| bash -s -- [a-z0-9-]+ [a-f0-9]{64}( --project [a-z][a-z0-9-]{4,28}[a-z0-9])?$`)
+}
+
+// checkGCPSetupCommand refuses a command of any other shape than the one
+// asked for. A GoShip that ignored the ask answers the plain script, which
+// would connect without the Kubernetes permissions.
+func checkGCPSetupCommand(command string, kubernetes bool) error {
+	switch {
+	case !kubernetes && gcpSetupCommand.MatchString(command),
+		kubernetes && gcpKubernetesSetupCommand.MatchString(command):
+		return nil
+	case kubernetes && gcpSetupCommand.MatchString(command):
+		return errors.New("this GoShip does not offer Kubernetes clusters on Google Cloud yet")
+	}
+	return errors.New("the setup command from the API has an unexpected shape; update the goship CLI")
+}
 
 var gcpConnectTimeout = 30 * time.Minute
 
@@ -92,7 +115,7 @@ func newCloudCmd(app *App) *cobra.Command {
 	list := newOrgListCmd(app, "list", "List the cloud accounts of the current organization, or --all of them", (*portal.Client).CloudAccounts, skipForbiddenPlaces)
 	list.RunE = refuseProjectFlag(list.RunE)
 
-	cmd.AddCommand(providers, list, newCloudConnectCmd(app), newCloudRegionsCmd(app), newCloudSizesCmd(app), newCloudDisconnectCmd(app))
+	cmd.AddCommand(providers, list, newCloudConnectCmd(app), newCloudRegionsCmd(app), newCloudSizesCmd(app), newCloudKubernetesCmd(app), newCloudDisconnectCmd(app))
 	return cmd
 }
 
@@ -102,6 +125,7 @@ func newCloudConnectCmd(app *App) *cobra.Command {
 	var roleARN string
 	var accessKeysStdin bool
 	var gcpProject, projectNumber, accountRef string
+	var kubernetes bool
 
 	cmd := &cobra.Command{
 		Use:   "connect <provider>",
@@ -117,7 +141,9 @@ func newCloudConnectCmd(app *App) *cobra.Command {
 			"or a guided flow in a terminal) or, as a fallback, access keys read from stdin (--access-keys-stdin).\n" +
 			"\nGoogle Cloud with no flags runs GoShip's setup script with your local gcloud (after asking),\n" +
 			"or prints the command to run in Cloud Shell, and waits for it. --project-number connects a\n" +
-			"project that is already set up; the Google Cloud project id is --gcp-project.",
+			"project that is already set up; the Google Cloud project id is --gcp-project.\n" +
+			"\n--kubernetes also asks Google Cloud for the Kubernetes permissions, which\n" +
+			"`goship cluster create --kubernetes` needs. " + deploy.GCPKubernetesScope,
 		Args: cobra.ExactArgs(1),
 	}
 	cmd.Flags().StringVar(&label, "label", "", "name for the account (defaults to the provider's name; for AWS, the account id)")
@@ -127,8 +153,15 @@ func newCloudConnectCmd(app *App) *cobra.Command {
 	cmd.Flags().StringVar(&gcpProject, "gcp-project", "", "Google Cloud: the project id to set up (the script asks when omitted)")
 	cmd.Flags().StringVar(&projectNumber, "project-number", "", "Google Cloud: connect a project already set up, by its number")
 	cmd.Flags().StringVar(&accountRef, "account", "", "API-key providers: the account (id or label) whose key this one replaces")
+	cmd.Flags().BoolVar(&kubernetes, "kubernetes", false, "Google Cloud: also give GoShip's role the Kubernetes permissions, for Kubernetes clusters Google runs")
 
 	cmd.RunE = cloudRunE(app, func(cmd *cobra.Command, org string, args []string) error {
+		if kubernetes && args[0] != "gcp" {
+			return errors.New("--kubernetes only applies to Google Cloud (gcp)")
+		}
+		if kubernetes && projectNumber != "" {
+			return errors.New("--kubernetes runs GoShip's setup script, so it does not work with --project-number")
+		}
 		p, err := findCloudProvider(cmd.Context(), app.Portal(), args[0])
 		if err != nil {
 			return err
@@ -141,6 +174,11 @@ func newCloudConnectCmd(app *App) *cobra.Command {
 			}
 		case "unavailable":
 			return fmt.Errorf("%s is not available right now on this GoShip; ask the operator", p.Label)
+		}
+		// Only the setup script carries the ask; any other flow would connect
+		// without it.
+		if kubernetes && p.Kind != "federated" {
+			return errors.New("this GoShip connects Google Cloud in a way that cannot ask for the Kubernetes permissions; update the connection from the dashboard's Add cluster page")
 		}
 
 		if accountRef != "" && p.Kind != "api_key" {
@@ -164,7 +202,7 @@ func newCloudConnectCmd(app *App) *cobra.Command {
 			case "aws":
 				return connectCloudAWS(cmd, app, org, p, label, roleARN, accessKeysStdin)
 			case "gcp":
-				return connectCloudGCP(cmd, app, org, p, label, gcpProject, projectNumber)
+				return connectCloudGCP(cmd, app, org, p, label, gcpProject, projectNumber, kubernetes)
 			}
 			return fmt.Errorf("cloud provider %s has an unsupported connection kind %q", p.Name, p.Kind)
 		default:
@@ -397,13 +435,13 @@ func newSizeRow(s portal.CloudSize) sizeRow {
 }
 
 func currencySymbol(currency string) string {
-	switch currency {
+	switch c := strings.ToUpper(currency); c {
 	case "USD":
 		return "US$"
 	case "EUR":
 		return "€"
 	default:
-		return currency
+		return c
 	}
 }
 
@@ -605,8 +643,9 @@ func readAccessKeys(cmd *cobra.Command, stdin bool) (id, secret string, err erro
 // connectCloudGCP connects a Google Cloud project. --project-number is the
 // direct path for a project already set up. Otherwise it starts a ticket
 // and gets the setup script run: here, with the person's own gcloud, or in
-// Cloud Shell, and waits for the script to report back.
-func connectCloudGCP(cmd *cobra.Command, app *App, org string, p *portal.CloudProvider, label, gcpProject, projectNumber string) error {
+// Cloud Shell, and waits for the script to report back. kubernetes asks for
+// the Kubernetes permissions too.
+func connectCloudGCP(cmd *cobra.Command, app *App, org string, p *portal.CloudProvider, label, gcpProject, projectNumber string, kubernetes bool) error {
 	if gcpProject != "" && projectNumber != "" {
 		return errors.New("pass --gcp-project or --project-number, not both")
 	}
@@ -633,7 +672,7 @@ func connectCloudGCP(cmd *cobra.Command, app *App, org string, p *portal.CloudPr
 	ctx, cancel := context.WithTimeout(ctx, gcpConnectTimeout)
 	defer cancel()
 
-	start, err := app.Portal().BeginCloudGCPConnect(ctx, org)
+	start, err := app.Portal().BeginCloudGCPConnect(ctx, org, kubernetes)
 	if err != nil {
 		return err
 	}
@@ -641,12 +680,15 @@ func connectCloudGCP(cmd *cobra.Command, app *App, org string, p *portal.CloudPr
 	if gcpProject != "" {
 		command += " --project " + gcpProject
 	}
+	if err := checkGCPSetupCommand(command, kubernetes); err != nil {
+		return err
+	}
 
 	errw := cmd.ErrOrStderr()
+	if kubernetes {
+		fmt.Fprintf(errw, "This adds the Kubernetes permissions to GoShip's role. %s\n\n", deploy.GCPKubernetesScope)
+	}
 	if account := gcloudAccount(ctx); account != "" {
-		if !gcpSetupCommand.MatchString(command) {
-			return errors.New("the setup command from the API has an unexpected shape; update the goship CLI")
-		}
 		fmt.Fprintf(errw, "GoShip's setup script creates, in your Google Cloud project, a workload identity pool that\n"+
 			"trusts GoShip for this organization only, and two custom roles. No key is created or stored.\n\n  %s\n\n", command)
 		if confirm(cmd, app.Global.Yes, "Run it now with gcloud as %s?", account) == nil {

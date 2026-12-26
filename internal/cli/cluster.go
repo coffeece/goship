@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"io"
 
 	"github.com/coffeece/goship/internal/deploy"
 	"github.com/coffeece/goship/internal/portal"
@@ -22,7 +24,18 @@ type resizeRow struct {
 
 // newClustersCmd is the plural lister, matching `apps`.
 func newClustersCmd(app *App) *cobra.Command {
-	return newOrgListCmd(app, "clusters", "List the clusters the current organization can use, or --all of them", (*portal.Client).Clusters, skipForbiddenPlaces)
+	list := func(client *portal.Client, ctx context.Context, org string) ([]portal.Cluster, error) {
+		clusters, err := client.Clusters(ctx, org)
+		// The JSON keeps the wire type; a table names what a managed cluster is.
+		if err != nil || app.Global.Output == render.JSON {
+			return clusters, err
+		}
+		for i := range clusters {
+			clusters[i].Type = deploy.ClusterTypeLabel(&clusters[i])
+		}
+		return clusters, nil
+	}
+	return newOrgListCmd(app, "clusters", "List the clusters the current organization can use, or --all of them", list, skipForbiddenPlaces)
 }
 
 func newClusterCmd(app *App) *cobra.Command {
@@ -51,12 +64,16 @@ func newClusterCmd(app *App) *cobra.Command {
 			}
 			row := *c
 			row.Host = printable(row.Host)
+			row.Type = printable(deploy.ClusterTypeLabel(c))
 			if err := app.Renderer().Render(&row); err != nil {
 				return err
 			}
 			out := cmd.OutOrStdout()
 			if c.Server != nil {
 				fmt.Fprintln(out, serverLine(c))
+			}
+			if deploy.IsManaged(c) {
+				printManaged(out, c)
 			}
 			if stage := printable(c.Stage); stage != "" && c.Status != "active" && c.Status != "error" && c.Status != "resizing" {
 				fmt.Fprintf(out, "Stage: %s\n", stageTitle(stage))
@@ -73,6 +90,9 @@ func newClusterCmd(app *App) *cobra.Command {
 				printFailureReason(out, c)
 				if c.CanRetry {
 					fmt.Fprintf(out, "Try again: goship cluster retry %s\n", c.Name)
+				}
+				if deploy.IsManaged(c) && c.FailureCode == "removal_failed" {
+					fmt.Fprintf(out, "Remove again: goship cluster rm %s\n", c.Name)
 				}
 				// A command on show is not offered again: a new one would
 				// replace it.
@@ -168,9 +188,13 @@ func newClusterCmd(app *App) *cobra.Command {
 	var destroy bool
 	remove.Flags().BoolVar(&destroy, "destroy-server", false, "also destroy the machine at the cloud provider")
 	remove.RunE = orgRunE(app, func(cmd *cobra.Command, org string, args []string) error {
-		id, err := deploy.ResolveCluster(cmd.Context(), app.Portal(), org, args[0])
+		c, err := deploy.FindCluster(cmd.Context(), app.Portal(), org, args[0])
 		if err != nil {
 			return err
+		}
+		id := c.ID
+		if deploy.IsManaged(c) {
+			return removeManaged(cmd, app, org, args[0], c, destroy)
 		}
 		question := "Disconnect cluster %q of %s?"
 		if destroy {
@@ -190,8 +214,44 @@ func newClusterCmd(app *App) *cobra.Command {
 		return app.Renderer().Message("Cluster %s disconnected.", args[0])
 	})
 
-	cmd.AddCommand(newClusterCreateCmd(app), info, newClusterRetryCmd(app), newClusterCommandCmd(app), sizes, resize, remove)
+	cmd.AddCommand(newClusterCreateCmd(app), info, newClusterRetryCmd(app), newClusterCommandCmd(app), sizes, resize, newClusterScaleCmd(app), remove)
 	return cmd
+}
+
+// printManaged is what a managed cluster's info adds: where it runs, its
+// nodes, its version, its name at the provider and what is wrong with it.
+func printManaged(w io.Writer, c *portal.Cluster) {
+	lines := []struct{ label, value string }{
+		{"Provider", deploy.ProviderName(deploy.ClusterProvider(c))},
+		{"Region", c.CloudRegion},
+		{"Machine type", c.CloudSize},
+		{"Nodes", deploy.ClusterNodes(c)},
+		{"Kubernetes", c.KubernetesVersion},
+		{"Name at the provider", c.CloudClusterID},
+		{"Health", deploy.ClusterHealth(c)},
+	}
+	for _, l := range lines {
+		if v := printable(l.value); v != "" {
+			fmt.Fprintf(w, "%s: %s\n", l.label, v)
+		}
+	}
+}
+
+// removeManaged removes a Kubernetes cluster the provider runs, which deletes
+// it in the customer's account: the API refuses it without destroy_server,
+// so a removal that is not asked about needs --destroy-server.
+func removeManaged(cmd *cobra.Command, app *App, org, ref string, c *portal.Cluster, destroy bool) error {
+	provider := deploy.ProviderName(deploy.ClusterProvider(c))
+	if app.Global.Yes && !destroy {
+		return fmt.Errorf("removing cluster %s %s; add --destroy-server to remove it without being asked", ref, deploy.ManagedRemoval(c))
+	}
+	if err := confirm(cmd, app.Global.Yes, "Remove cluster %q of %s? This %s.", ref, org, deploy.ManagedRemoval(c)); err != nil {
+		return err
+	}
+	if err := app.Portal().DeleteCluster(cmd.Context(), org, c.ID, true); err != nil {
+		return err
+	}
+	return app.Renderer().Message("Cluster %s is being deleted in your %s account; this can take up to half an hour. `goship clusters` shows when it is gone.", ref, provider)
 }
 
 // serverLine is what the server reported about itself, on one line, cleaned

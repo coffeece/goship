@@ -44,14 +44,14 @@ var stdinIsTTY = func(cmd *cobra.Command) bool {
 
 func newClusterCreateCmd(app *App) *cobra.Command {
 	var cloudRef, region, size, host, sshUser, sshKeyFile, kubeconfig string
-	var port int
+	var port, nodes, maxNodes int
 	var environments []string
-	var server, noWait bool
+	var server, kubernetes, noWait bool
 	var timeout time.Duration
 
 	cmd := &cobra.Command{
 		Use:   "create <name>",
-		Short: "Create a cluster: --server adds one you have with a command, --cloud provisions a machine on a connected account",
+		Short: "Create a cluster: --server adds one you have with a command, --cloud provisions a machine or, with --kubernetes, a Kubernetes cluster on a connected account",
 		Long: "Creates a cluster in one of three ways: --server prints one command to run\n" +
 			"on a server you already have, and the installation follows once it runs;\n" +
 			"--cloud provisions a fresh machine on a connected cloud account; --host\n" +
@@ -60,12 +60,28 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 			"With --cloud on a terminal, a missing --region or --size is asked for\n" +
 			"interactively from the account's live catalog; piped in or scripted, both\n" +
 			"must be passed.\n\n" +
+			"--cloud --kubernetes creates a Kubernetes cluster that the provider runs in\n" +
+			"your account (Google Cloud), with --nodes nodes of machine type --size;\n" +
+			"--max-nodes lets it add nodes up to that many. On Google Cloud --region is\n" +
+			"a zone, such as southamerica-east1-a; `goship cloud kubernetes <account>`\n" +
+			"lists the zones and, with --region <zone>, the machine types. All four are\n" +
+			"required, nothing is asked for, and the provider bills the cluster to your\n" +
+			"account. Before creating it, the command says GoShip's monthly band for the\n" +
+			"nodes' total vCPUs and the band --max-nodes can reach; GoShip bills the\n" +
+			"highest band a cluster reaches in a billing period, even after it shrinks.\n" +
+			"When the account's connection does not allow Kubernetes clusters\n" +
+			"yet, the command says how to update it and creates nothing. When the\n" +
+			"project holds clusters GoShip did not create, it names them first on\n" +
+			"stderr: GoShip's role can administer those too.\n\n" +
 			"A cluster belongs to the organization: an environment runs on it once\n" +
 			"`goship environment create --cluster` names it. --environment points\n" +
 			"existing environments at the new cluster so they run on it once it is\n" +
 			"active (the dashboard's Environments page does the same).",
 		Args: cobra.ExactArgs(1),
 		RunE: orgRunE(app, func(cmd *cobra.Command, org string, args []string) error {
+			if err := kubernetesFlagsError(cmd, nodes, maxNodes); err != nil {
+				return err
+			}
 			path, err := createPath(cmd)
 			if err != nil {
 				return err
@@ -83,7 +99,7 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 
 			name := args[0]
 			req := portal.CreateClusterRequest{Name: name, Environments: environments}
-			var where string
+			var where, provider string
 
 			switch path {
 			case "cloud":
@@ -92,6 +108,31 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 					return err
 				}
 				req.CloudAccountID = account.ID
+				provider = account.Provider
+
+				if kubernetes {
+					opts, err := kubernetesOptions(cmd, app, org, account, region)
+					if err != nil {
+						return err
+					}
+					// Said before anything is created; a notice, not a question.
+					if notice := deploy.OtherClustersNotice(opts); notice != "" {
+						fmt.Fprintln(cmd.ErrOrStderr(), printable(notice))
+					}
+					req.Kind, req.Region, req.Size, req.Nodes, req.MaxNodes = "kubernetes", region, size, nodes, maxNodes
+					// What GoShip charges is said before anything is created; an
+					// unknown price is said too, and does not stop the create.
+					if app.Global.Output != render.JSON {
+						q := deploy.QuoteKubernetesBand(cmd.Context(), app.Portal(), opts, size, nodes, maxNodes)
+						fmt.Fprintln(cmd.OutOrStdout(), printable(q.Summary))
+					}
+					where = fmt.Sprintf("%s (%s, %s, %s of %s", printable(account.Label), kubernetesName(opts.Version), region, plural(nodes, "node"), size)
+					if maxNodes > nodes {
+						where += fmt.Sprintf(", scales to %d", maxNodes)
+					}
+					where += ")"
+					break
+				}
 
 				if region == "" {
 					if !tty {
@@ -157,7 +198,7 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 
 			created, err := app.Portal().CreateCluster(cmd.Context(), org, req)
 			if err != nil {
-				return err
+				return deploy.WithProvider(provider, err)
 			}
 
 			// JSON is for scripts: hand back the created cluster, nothing more.
@@ -202,8 +243,11 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 
 	f := cmd.Flags()
 	f.StringVar(&cloudRef, "cloud", "", "cloud account id or label to provision the machine on")
-	f.StringVar(&region, "region", "", "region slug (see `goship cloud regions`); prompted on a terminal when omitted")
-	f.StringVar(&size, "size", "", "size slug (see `goship cloud sizes`); prompted on a terminal when omitted")
+	f.StringVar(&region, "region", "", "region slug (see `goship cloud regions`); prompted on a terminal when omitted; with --kubernetes on Google Cloud, a zone such as southamerica-east1-a (see `goship cloud kubernetes`)")
+	f.StringVar(&size, "size", "", "size slug (see `goship cloud sizes`); prompted on a terminal when omitted; with --kubernetes, the nodes' machine type")
+	f.BoolVar(&kubernetes, "kubernetes", false, "with --cloud: a Kubernetes cluster the provider runs in your account, instead of a machine")
+	f.IntVar(&nodes, "nodes", 0, "with --kubernetes: how many nodes (required)")
+	f.IntVar(&maxNodes, "max-nodes", 0, "with --kubernetes: let the cluster add nodes up to this many; 0 keeps --nodes fixed")
 	f.BoolVar(&server, "server", false, "add a server you already have: prints one command to run on it")
 	f.StringVar(&host, "host", "", "the server's public IPv4 address")
 	f.IntVar(&port, "port", 22, "SSH port")
@@ -218,6 +262,80 @@ func newClusterCreateCmd(app *App) *cobra.Command {
 	f.DurationVar(&timeout, "timeout", 30*time.Minute, "how long to follow provisioning before giving up; 0 follows until it ends (the cluster keeps provisioning either way)")
 
 	return cmd
+}
+
+// kubernetesFlagsError refuses, before any call, flags --kubernetes needs
+// and does not have, and flags only it reads given without it.
+func kubernetesFlagsError(cmd *cobra.Command, nodes, maxNodes int) error {
+	flags := cmd.Flags()
+	if !flags.Changed("kubernetes") {
+		for _, name := range []string{"nodes", "max-nodes"} {
+			if flags.Changed(name) {
+				return fmt.Errorf("--%s only applies with --kubernetes", name)
+			}
+		}
+		return nil
+	}
+	for _, name := range []string{"server", "host", "ssh-key", "ssh-user", "port", "kubeconfig"} {
+		if flags.Changed(name) {
+			return fmt.Errorf("--kubernetes cannot be used with --%s", name)
+		}
+	}
+	for _, name := range []string{"cloud", "region", "size", "nodes"} {
+		if !flags.Changed(name) || flags.Lookup(name).Value.String() == "" {
+			return fmt.Errorf("--kubernetes needs --cloud, --region, --size and --nodes (missing --%s)", name)
+		}
+	}
+	if nodes < 1 {
+		return errors.New("--nodes must be at least 1")
+	}
+	if maxNodes < 0 {
+		return errors.New("--max-nodes cannot be negative")
+	}
+	return nil
+}
+
+// kubernetesOptions reads whether the account can have a Kubernetes cluster
+// in region. An account that is not ready gets how to update it on stderr,
+// and the command exits 1 without creating anything.
+func kubernetesOptions(cmd *cobra.Command, app *App, org string, account *portal.CloudAccount, region string) (*portal.KubernetesOptions, error) {
+	opts, err := deploy.KubernetesOptions(cmd.Context(), app.Portal(), org, account.ID, region)
+	if refusal, ok := errors.AsType[deploy.KubernetesRefusal](err); ok {
+		return nil, errors.New(printable(string(refusal)))
+	}
+	if err != nil {
+		return nil, deploy.WithProvider(account.Provider, err)
+	}
+	if opts.Ready {
+		return opts, nil
+	}
+	if app.Global.Output == render.JSON {
+		if err := app.Renderer().Render(opts); err != nil {
+			return nil, err
+		}
+		return nil, ExitCode(1)
+	}
+	w := cmd.ErrOrStderr()
+	for _, line := range deploy.KubernetesUpdateLines(account, opts, app.Portal().DashboardURL(), org) {
+		fmt.Fprintln(w, printable(line))
+	}
+	fmt.Fprintln(w, "After the update, run this command again.")
+	return nil, ExitCode(1)
+}
+
+// kubernetesName is "Kubernetes" with the version a new cluster would run.
+func kubernetesName(version string) string {
+	if v := printable(version); v != "" {
+		return "Kubernetes " + v
+	}
+	return "Kubernetes"
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // regionChoiceLabel is a portal.CloudRegion as one line of a `pick` prompt.
@@ -346,6 +464,10 @@ type followOpts struct {
 	waiting bool
 	// gap sets the stages off from a block the caller printed above them.
 	gap bool
+	// scale follows a managed cluster's scale, which starts at stage first
+	// and ends active, with a resize message when it failed.
+	scale bool
+	first string
 }
 
 // followCluster polls a newly created cluster until it comes up or fails,
@@ -362,7 +484,14 @@ func followCluster(ctx context.Context, client *portal.Client, o followOpts) err
 	p := newClusterProgress(o.out, o.verbose)
 	p.gap = o.gap
 	retrier := &pollRetrier{errw: o.errw}
-	last := ""
+	last := printable(o.first)
+	if last != "" {
+		p.Begin(last)
+	}
+	keeps := "keeps provisioning"
+	if o.scale {
+		keeps = "keeps changing"
+	}
 	waiting := o.waiting
 	ticker := time.NewTicker(clusterPollInterval)
 	defer ticker.Stop()
@@ -377,9 +506,9 @@ func followCluster(ctx context.Context, client *portal.Client, o followOpts) err
 			return nil
 		}
 		if errors.Is(context.Cause(ctx), errFollowTimeout) {
-			return fmt.Errorf("stopped following cluster %s after %s (--timeout); it keeps provisioning — run `goship cluster info %s`", o.name, o.timeout, o.name)
+			return fmt.Errorf("stopped following cluster %s after %s (--timeout); it %s — run `goship cluster info %s`", o.name, o.timeout, keeps, o.name)
 		}
-		fmt.Fprintf(o.errw, "Stopped following; the cluster keeps provisioning — run `goship cluster info %s`\n", o.name)
+		fmt.Fprintf(o.errw, "Stopped following; the cluster %s — run `goship cluster info %s`\n", keeps, o.name)
 		return nil
 	}
 
@@ -408,8 +537,17 @@ func followCluster(ctx context.Context, client *portal.Client, o followOpts) err
 
 			switch c.Status {
 			case "active":
+				if o.scale && c.ResizeMessage != "" {
+					failure := errors.New(printable(deploy.OneLine(c.ResizeMessage)))
+					p.Finish(failure)
+					return failure
+				}
 				p.Done(last, "")
 				p.Finish(nil)
+				if o.scale {
+					fmt.Fprintf(o.out, "Cluster %s is scaled.\n", c.Name)
+					return nil
+				}
 				fmt.Fprintf(o.out, "Cluster %s is ready.\n", c.Name)
 				return nil
 			case "error":
@@ -465,6 +603,9 @@ func printFailureReason(w io.Writer, c *portal.Cluster) {
 	}
 	if c.ErrorMessage != "" {
 		fmt.Fprintln(w, printableText(c.ErrorMessage))
+	}
+	if hint := deploy.KubernetesUpdateHint(c); hint != "" {
+		fmt.Fprintln(w, hint)
 	}
 }
 

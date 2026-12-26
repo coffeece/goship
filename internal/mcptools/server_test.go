@@ -142,7 +142,7 @@ func TestEveryToolIsPrefixedAndAnnotated(t *testing.T) {
 		if readish != tl.Annotations.ReadOnlyHint {
 			t.Errorf("%s: ReadOnlyHint = %v", tl.Name, tl.Annotations.ReadOnlyHint)
 		}
-		destructiveish := strings.HasPrefix(tl.Name, "goship_delete_") || tl.Name == "goship_revoke_api_token" || tl.Name == "goship_revoke_deploy_token" || tl.Name == "goship_resize_cluster" ||
+		destructiveish := strings.HasPrefix(tl.Name, "goship_delete_") || tl.Name == "goship_revoke_api_token" || tl.Name == "goship_revoke_deploy_token" || tl.Name == "goship_resize_cluster" || tl.Name == "goship_scale_cluster" ||
 			tl.Name == "goship_remove_project_domain" || tl.Name == "goship_enable_database_server_pitr" || tl.Name == "goship_resize_database_server"
 		if destructiveish {
 			if tl.Annotations.DestructiveHint != nil && !*tl.Annotations.DestructiveHint {
@@ -157,7 +157,7 @@ func TestEveryToolIsPrefixedAndAnnotated(t *testing.T) {
 		if strings.Contains(strings.ToLower(tl.Description), "tsuru") {
 			t.Errorf("%s names the engine", tl.Name)
 		}
-		if node.MatchString(tl.Name) || node.MatchString(tl.Description) || node.MatchString(string(schema(t, tl))) {
+		if strayNode(tl.Name, tl.Name) || strayNode(tl.Name, tl.Description) || strayNode(tl.Name, string(schema(t, tl))) {
 			t.Errorf("%s still speaks of nodes: %s", tl.Name, tl.Description)
 		}
 	}
@@ -165,6 +165,50 @@ func TestEveryToolIsPrefixedAndAnnotated(t *testing.T) {
 
 // node is the word clusters replaced; nodejs is a platform.
 var node = regexp.MustCompile(`(?i)\bnodes?\b|_nodes?\b`)
+
+// kubernetesNodes are the tools that speak of the nodes of a Kubernetes
+// cluster the provider runs, which are not what clusters replaced; these are
+// the only phrases in which they may say it.
+var kubernetesNodes = map[string]bool{
+	"goship_create_cluster":          true,
+	"goship_scale_cluster":           true,
+	"goship_list_kubernetes_options": true,
+}
+
+var kubernetesNodePhrases = strings.NewReplacer(
+	`"nodes":`, "", "max_nodes", "", "changing_nodes", "",
+	"Change the nodes of a Kubernetes cluster", "", "nodes is how many", "", "how many nodes", "",
+	"kubernetes: true and nodes", "", "region, size and nodes", "", "size and nodes", "", "region and nodes", "", "keeps nodes fixed", "",
+	"add nodes up to this many", "", "add nodes up to that many", "",
+	"the nodes' machine type", "", "its nodes' total vCPUs", "",
+	"the nodes are replaced", "", "replaces the nodes", "", "nodes are added or removed", "", "removing nodes moves", "",
+)
+
+// strayNode says text of tool speaks of nodes where it means clusters: any
+// use but a Kubernetes cluster's nodes, in the phrases above.
+func strayNode(tool, text string) bool {
+	if kubernetesNodes[tool] {
+		text = kubernetesNodePhrases.Replace(text)
+	}
+	return node.MatchString(text)
+}
+
+func TestStrayNodeOnlyAllowsAKubernetesClustersNodes(t *testing.T) {
+	for _, tc := range []struct {
+		tool, text string
+		stray      bool
+	}{
+		{"goship_scale_cluster", "Change the nodes of a Kubernetes cluster; max_nodes lets it add nodes up to that many.", false},
+		{"goship_scale_cluster", "Resize the node the apps run on.", true},
+		{"goship_create_cluster", "provision a new node on a connected cloud account", true},
+		{"goship_create_cluster", `{"nodes":{"description":"how many nodes, at least 1"}}`, false},
+		{"goship_list_clusters", "how many nodes", true},
+	} {
+		if got := strayNode(tc.tool, tc.text); got != tc.stray {
+			t.Errorf("strayNode(%s, %q) = %v, want %v", tc.tool, tc.text, got, tc.stray)
+		}
+	}
+}
 
 func schema(t *testing.T, tl *mcp.Tool) []byte {
 	t.Helper()
@@ -210,19 +254,21 @@ func toolsByName(t *testing.T, o Options) map[string]*mcp.Tool {
 func TestEnvironmentAndClusterToolsAreRegistered(t *testing.T) {
 	all := toolsByName(t, Options{Deploy: true})
 	for name, k := range map[string]kind{
-		"goship_list_environments":   read,
-		"goship_create_environment":  write,
-		"goship_delete_environment":  destructive,
-		"goship_enable_environment":  write,
-		"goship_disable_environment": write,
-		"goship_list_clusters":       read,
-		"goship_get_cluster":         read,
-		"goship_list_cluster_sizes":  read,
-		"goship_create_cluster":      write,
-		"goship_retry_cluster":       write,
-		"goship_new_cluster_command": write,
-		"goship_resize_cluster":      destructive,
-		"goship_delete_cluster":      destructive,
+		"goship_list_environments":       read,
+		"goship_create_environment":      write,
+		"goship_delete_environment":      destructive,
+		"goship_enable_environment":      write,
+		"goship_disable_environment":     write,
+		"goship_list_clusters":           read,
+		"goship_get_cluster":             read,
+		"goship_list_cluster_sizes":      read,
+		"goship_create_cluster":          write,
+		"goship_retry_cluster":           write,
+		"goship_new_cluster_command":     write,
+		"goship_resize_cluster":          destructive,
+		"goship_scale_cluster":           destructive,
+		"goship_delete_cluster":          destructive,
+		"goship_list_kubernetes_options": read,
 	} {
 		tl, ok := all[name]
 		if !ok {

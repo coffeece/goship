@@ -206,7 +206,7 @@ A cloud account is DigitalOcean, AWS or Google Cloud (`goship cloud connect
 <provider>`). Hetzner Cloud and Latitude.sh are coming soon, and so is
 connecting a Kubernetes cluster you already run.
 
-`goship clusters` lists them, and `goship cluster info|retry|command|sizes|resize|rm` manage
+`goship clusters` lists them, and `goship cluster info|retry|command|sizes|resize|scale|rm` manage
 one. A cluster you create is billed monthly by size; apps on it are not billed
 by plan. Cloud accounts (`goship cloud`) and database servers (`goship db server`)
 belong to the organization too: they take no project.
@@ -232,8 +232,8 @@ belong to the organization too: they take no project.
 | `goship volume create\|info\|bind\|unbind\|rm` | persistent disks, on a cluster of your own |
 | `goship environments` / `goship environment use\|create\|enable\|disable\|rm <slug>` | list the organization's environments, the cluster each runs on and whether it is enabled / choose one for this project / add one for every project (`--cluster`, `--db-server`) / allow or stop new work in one (staging starts disabled) / delete one nothing is left in |
 | `goship clusters [-A]` | list the clusters the organization can use: its own and, where the organization has it, GoShip's shared one; `--all` spans every organization you belong to |
-| `goship cluster create\|info\|retry\|command\|sizes\|resize\|rm` | your own clusters: `create --server` prints one command to run on a server you already have, `create --cloud --region --size` provisions a machine on a connected cloud, and `create --host --ssh-key` connects a server over SSH (for automation); `--environment <slug>` (repeatable) points existing environments at the new cluster (left out: the ones with no working cluster); `info` (or `show`) says why a cluster failed, with `--details` what its server printed; `retry` tries a failed installation again from the stage that failed; `command` gives a new command to run on the server (the previous one stops working); `resize` changes the size of one GoShip created |
-| `goship cloud providers\|connect\|list\|regions\|sizes\|disconnect` | the cloud accounts your clusters and database servers run on, shared by the whole organization: DigitalOcean, AWS and Google Cloud (Hetzner Cloud and Latitude.sh are coming soon) — AWS connects with `--role-arn` or `--access-keys-stdin`; `connect <provider> --account <id>` replaces the key of an API-key account already connected, in place |
+| `goship cluster create\|info\|retry\|command\|sizes\|resize\|scale\|rm` | your own clusters: `create --server` prints one command to run on a server you already have, `create --cloud --region --size` provisions a machine on a connected cloud, `create --cloud --kubernetes --region <zone> --size --nodes <n> [--max-nodes <m>]` creates a Kubernetes cluster the provider runs in your account (Google Cloud; `--max-nodes` lets it add nodes up to that many), and `create --host --ssh-key` connects a server over SSH (for automation); `--environment <slug>` (repeatable) points existing environments at the new cluster (left out: the ones with no working cluster); `info` (or `show`) says why a cluster failed, with `--details` what its server printed; `retry` tries a failed installation again from the stage that failed; `command` gives a new command to run on the server (the previous one stops working); `resize` changes the size of one GoShip created; `scale` changes a Kubernetes cluster's `--nodes`, `--max-nodes` (0 keeps the count fixed) or `--size` (the machine type; apps restart once); `rm` of a Kubernetes cluster deletes it in your cloud account, with its load balancer and disks (`--destroy-server` with `--yes`) |
+| `goship cloud providers\|connect\|list\|regions\|sizes\|kubernetes\|disconnect` | the cloud accounts your clusters and database servers run on, shared by the whole organization: DigitalOcean, AWS and Google Cloud (Hetzner Cloud and Latitude.sh are coming soon) — AWS connects with `--role-arn` or `--access-keys-stdin`; `connect <provider> --account <id>` replaces the key of an API-key account already connected, in place; `connect gcp --kubernetes` also gives GoShip's role the Kubernetes permissions that `cluster create --kubernetes` needs (through Google's API GoShip changes and deletes only the clusters named `goship-…`; inside a cluster Google cannot limit access by name, so the permissions hold in every Kubernetes cluster of the project); `kubernetes <account> [--region <zone>]` lists the zones, and for a zone the machine types, version and provider costs, for `cluster create --kubernetes` (or how to update the connection first); with `--size <type> --nodes <n> [--max-nodes <m>]` it also gives GoShip's monthly band and the one the cluster can reach (GoShip bills the highest band a cluster reaches in a billing period, even after it shrinks) |
 | `goship plans [--kind app\|database]` | what you can choose in the environment: priced on GoShip's cluster where the organization has it, sizes on your own |
 | `goship releases` / `goship rollback` | deploy history |
 | `goship releases log [version]` | what a deploy or rollback wrote, e.g. to see why it failed, with a Timings block of how long each phase took (build, release, route) |
@@ -424,7 +424,9 @@ Every tool is marked as a read, a write or destructive. The destructive ones
 ask the agent to confirm with you first: every `goship_delete_*`,
 `goship_revoke_api_token`, `goship_revoke_deploy_token`,
 `goship_remove_project_domain`,
-`goship_resize_cluster` (its apps are down for a few minutes) and
+`goship_resize_cluster` (its apps are down for a few minutes),
+`goship_scale_cluster` (a new machine type replaces the nodes and restarts the
+apps; fewer nodes moves the apps that ran on them),
 `goship_resize_database_server` and `goship_enable_database_server_pitr` (both
 restart the database server). `login`, `cloud connect` and `shell` stay in the
 terminal: they need a browser or a TTY. `goship_logs` never follows and returns
@@ -445,7 +447,12 @@ should be given `environment` explicitly. `goship_create_cluster` with
 is one command to run on it, and nothing asks for a key or a password.
 `goship_retry_cluster` tries a failed installation again from the stage that
 failed, and `goship_new_cluster_command` gives a new command (the previous one
-stops working).
+stops working). `goship_create_cluster` with `kubernetes: true` creates a
+Kubernetes cluster the provider runs in a connected Google Cloud account
+(`goship_list_kubernetes_options` lists its zones and machine types and, given
+a machine type and a node count, GoShip's monthly band), and
+`goship_scale_cluster` changes its nodes; `goship_delete_cluster` removes one
+only with `destroy_server: true`, since that deletes it in your account.
 
 If the server does not connect, check that `goship version` works in the shell
 the client was started from. "not logged in" means `goship login` has not been
