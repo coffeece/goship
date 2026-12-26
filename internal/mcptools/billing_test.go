@@ -65,6 +65,15 @@ func TestCreateAppReturnsBillingStartsAt(t *testing.T) {
 	}
 }
 
+// A created app carries the address it will answer at, before any deploy.
+func TestCreateAppReturnsItsAddress(t *testing.T) {
+	cs := billingSession(t, http.MethodPost, appsPath, `{"name":"api","addresses":["api-x7k2p9.apps.goship.sh"],"deploys":0}`)
+	got := result(t, call(t, cs, "goship_create_app", map[string]any{"name": "api", "platform": "go", "plan": "app-free"}))
+	if addrs, _ := got["addresses"].([]any); len(addrs) != 1 || addrs[0] != "api-x7k2p9.apps.goship.sh" {
+		t.Errorf("result = %v, want the app's address", got)
+	}
+}
+
 func TestSetAppPlanReturnsBillingStartsAt(t *testing.T) {
 	for _, tc := range []struct {
 		name, reply, message string

@@ -42,11 +42,11 @@ func (r *registry) apps() {
 			apps, err := c.Apps(ctx, t.Org, t.Project, t.Environment)
 			return AppList{Apps: apps}, err
 		})
-	tool(r, "goship_get_app", "Show one app: platform, plan, units, addresses, custom domains and last error.", read,
+	tool(r, "goship_get_app", "Show one app: platform, plan, units, addresses, custom domains and last error. An app with deploys 0 already has its address, which starts answering at the first deploy.", read,
 		func(ctx context.Context, c *portal.Client, t deploy.Target, in AppArg) (*portal.App, error) {
 			return c.App(ctx, t.Org, t.Project, t.Environment, in.App)
 		})
-	tool(r, "goship_create_app", "Create an app without deploying it. goship_deploy creates the app itself when it is missing, so this is only for creating ahead of a deploy. billing_starts_at is set while an invited trial holds the app unbilled: tell the user that date.", write,
+	tool(r, "goship_create_app", "Create an app without deploying it. goship_deploy creates the app itself when it is missing, so this is only for creating ahead of a deploy. addresses is where the app will answer, known now and live from its first deploy: use it for what must be configured beforehand (a callback URL, a webhook, an env var). billing_starts_at is set while an invited trial holds the app unbilled: tell the user that date.", write,
 		func(ctx context.Context, c *portal.Client, t deploy.Target, in CreateAppArgs) (*portal.App, error) {
 			req := portal.CreateAppRequest{Name: in.Name, Platform: in.Platform, Plan: in.Plan, Private: in.Private, NoDomain: in.NoDomain}
 			if in.Plan == "" {
