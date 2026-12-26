@@ -238,7 +238,9 @@ machine only, and a machine is never scaled.
 
 `health_code` is what is wrong, and `health` the sentence to tell the person:
 `lost_access` GoShip lost access: reconnect the cloud account (Settings, Cloud
-accounts); `unreachable` GoShip cannot reach it right now: read it again later;
+accounts); `deploys_blocked` deploys and app changes fail while running apps are
+not affected, and GoShip keeps trying: do not deploy again until it is gone;
+`unreachable` GoShip cannot reach it right now: read it again later;
 `provider_updating` the provider is updating it and GoShip reaches it again when
 that ends; `gone_at_provider` it no longer exists at the provider: remove it
 from GoShip; `kubernetes_newer` / `kubernetes_older` its version is newer than

@@ -148,6 +148,8 @@ func ClusterHealth(c *portal.Cluster) string {
 		return ""
 	case "lost_access":
 		return "GoShip lost access to this cluster: reconnect the " + p + " account in Settings, Cloud accounts."
+	case "deploys_blocked":
+		return "Deploys and app changes on this cluster do not work right now; apps that are running are not affected, and GoShip keeps trying to fix it."
 	case "unreachable":
 		return "GoShip cannot reach this cluster right now."
 	case "provider_updating":

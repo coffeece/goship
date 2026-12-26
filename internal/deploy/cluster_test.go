@@ -59,6 +59,7 @@ func TestClusterHealth(t *testing.T) {
 	for code, want := range map[string]string{
 		"":                  "",
 		"lost_access":       "GoShip lost access to this cluster: reconnect the Google Cloud account in Settings, Cloud accounts.",
+		"deploys_blocked":   "Deploys and app changes on this cluster do not work right now; apps that are running are not affected, and GoShip keeps trying to fix it.",
 		"unreachable":       "GoShip cannot reach this cluster right now.",
 		"provider_updating": "Google Cloud is updating this cluster; GoShip cannot reach it until the update ends.",
 		"gone_at_provider":  "This cluster no longer exists at Google Cloud; remove it from GoShip.",
