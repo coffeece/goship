@@ -385,6 +385,12 @@ rotate).
   or a base URL in an env var): `goship_create_app` answers it in `addresses`,
   and `goship_get_app` shows it while `deploys` is 0. It is the app's for good
   and starts answering at the first deploy; until then it serves nothing.
+- Where a project's apps answer: on a cluster of the customer's own, every app
+  of a project in an environment answers at `<app>.<apps_domain>`.
+  `goship_list_project_environments` gives `apps_domain` per environment, from
+  the project's first app there (absent before that, and on GoShip's shared
+  cluster, where each app has an address of its own: read it from
+  `goship_get_app`).
 - Roll back: `goship_rollback` with a version from `goship_list_releases`.
 - One-off commands (migrations): `goship_run`.
 - PostgreSQL extensions (PostGIS, pg_trgm, citext, pgcrypto, uuid-ossp…):
