@@ -256,6 +256,7 @@ func TestEnvironmentAndClusterToolsAreRegistered(t *testing.T) {
 // tools of the organization (clusters, environments, cloud accounts,
 // database servers) take neither.
 var projectDomainTools = map[string]bool{
+	"goship_list_project_environments":        true,
 	"goship_list_project_domains":             true,
 	"goship_add_project_domain":               true,
 	"goship_remove_project_domain":            true,

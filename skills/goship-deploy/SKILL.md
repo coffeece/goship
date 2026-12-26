@@ -381,6 +381,16 @@ rotate).
   `no_domain: true` to skip the rule for one app; `goship_unset_project_domain_environment`
   stops it for new apps.
 - Hide a work-in-progress app: `goship_set_app_visibility` private, then `goship_add_app_access` per person (up to 25; the password is returned once; 5 wrong passwords in a row lock a username for 10 minutes) and hand them the username and password. For your own checks call `goship_get_app_access_token` with `reveal: true` (the default is masked and no header accepts it) and send it as `X-GoShip-Access`. `goship_deploy` creates public apps, so for private from the first deploy call `goship_create_app` with `private: true`, then deploy. Custom domains are covered too. Apps on connected Kubernetes clusters cannot be private yet.
+- The app's address before the first deploy (for an OAuth callback, a webhook
+  or a base URL in an env var): `goship_create_app` answers it in `addresses`,
+  and `goship_get_app` shows it while `deploys` is 0. It is the app's for good
+  and starts answering at the first deploy; until then it serves nothing.
+- Where a project's apps answer: on a cluster of the customer's own, every app
+  of a project in an environment answers at `<app>.<apps_domain>`.
+  `goship_list_project_environments` gives `apps_domain` per environment, from
+  the project's first app there (absent before that, and on GoShip's shared
+  cluster, where each app has an address of its own: read it from
+  `goship_get_app`).
 - Roll back: `goship_rollback` with a version from `goship_list_releases`.
 - One-off commands (migrations): `goship_run`.
 - PostgreSQL extensions (PostGIS, pg_trgm, citext, pgcrypto, uuid-ossp…):

@@ -138,6 +138,8 @@ command's), `GOSHIP_ENVIRONMENT`, what `goship environment use` saved for the
 project, and finally the organization's default (development unless changed).
 `goship deploy` and `goship app create` say where they act before they create
 anything (`Deploying to acme/web/staging`, `Creating api in acme/web/staging`).
+`goship app create` prints the app's address, which is the app's from then on
+and starts answering at its first deploy.
 If nothing chose an environment
 and the organization's default cannot be read, commands that create or change
 something stop and ask for `--environment`; listings and `goship app info` use
@@ -237,6 +239,7 @@ belong to the organization too: they take no project.
 | `goship releases log [version]` | what a deploy or rollback wrote, e.g. to see why it failed, with a Timings block of how long each phase took (build, release, route) |
 | `goship orgs` / `goship org use <slug>` | list orgs / choose one |
 | `goship projects` (or `project list`) / `goship project use\|create <slug>` | list the org's projects / choose one / create one |
+| `goship project environments` | list the project's environments: the cluster the project runs on in each, what it holds there and where its apps answer. On a cluster of your own a project's apps share one domain per environment (`<app>.<code>.apps.goship.sh`), which exists from the project's first app there; on GoShip's shared cluster every app has an address of its own (MCP: `goship_list_project_environments`) |
 | `goship project domain list\|add\|rm\|set\|unset\|apply` | attach domains to the project and choose, per environment (`--environment`), whether new apps get `<app>[.<subdomain>].<domain>` (`set <domain> --subdomain stg`); each rule needs one wildcard DNS record, which `list` and `set` print; `apply` attaches the host to every app of the environment that has no host under the rule's suffix; `goship app create --no-domain` attaches no custom domain at all, even when the project or organization has a default (MCP: `goship_list_project_domains`, `goship_add_project_domain`, `goship_remove_project_domain`, `goship_set_project_domain_environment`, `goship_unset_project_domain_environment`, `goship_apply_project_domain`) |
 | `goship tokens` / `goship token create\|rm` | list / manage your personal API tokens |
 | `goship tokens --deploy` / `goship token create\|rm --deploy [--project] [--environment]` | list / manage the org's deploy tokens: credentials for CI that can only deploy, within one project or environment (MCP: `goship_list_deploy_tokens`, `goship_create_deploy_token`, `goship_revoke_deploy_token`) |

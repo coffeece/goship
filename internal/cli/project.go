@@ -85,6 +85,6 @@ func newProjectCmd(app *App) *cobra.Command {
 	list := newProjectsCmd(app)
 	list.Use = "list"
 
-	cmd.AddCommand(list, use, create, newProjectDomainCmd(app))
+	cmd.AddCommand(list, use, create, newProjectDomainCmd(app), newProjectEnvironmentsCmd(app))
 	return cmd
 }

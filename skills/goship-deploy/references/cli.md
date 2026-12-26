@@ -39,6 +39,7 @@
 | `goship_set_project_domain_environment` / `goship_unset_project_domain_environment` | `goship project domain set <domain> --environment e [--subdomain s]` / `goship project domain unset <domain> --environment e` |
 | `goship_apply_project_domain` | `goship project domain apply <domain> --environment e` |
 | `goship_list_environments` | `goship environments` |
+| `goship_list_project_environments` | `goship project environments` (per environment: the project's cluster, what it holds, and `apps_domain`, where its apps answer) |
 | `goship_enable_environment` / `goship_disable_environment` | `goship environment enable <slug>` / `goship environment disable <slug>` (staging starts disabled; refusals are printed as the API wrote them) |
 | `goship_create_environment` / `goship_delete_environment` | `goship environment create <slug> [--name n] [--cluster c] [--db-server s]` / `goship environment rm <slug>` |
 | `goship_list_clusters` / `goship_get_cluster` | `goship clusters` / `goship cluster info <cluster> [--details]` (alias `show`; `--details` prints what the server printed) |

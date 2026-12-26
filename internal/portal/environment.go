@@ -27,7 +27,10 @@ type Environment struct {
 
 // ProjectEnvironment is one project in one environment: the cluster it runs
 // on there (Pinned when the project chose it, rather than inheriting the
-// environment's) and what it holds.
+// environment's) and what it holds. AppsDomain is the domain its apps answer
+// under there, each at <app>.<AppsDomain>: set from the project's first app on
+// a cluster of the customer's own, empty on a shared cluster, where every app
+// has an address of its own.
 type ProjectEnvironment struct {
 	Environment Environment `json:"environment"`
 	Cluster     ClusterRef  `json:"cluster"`
@@ -35,6 +38,7 @@ type ProjectEnvironment struct {
 	Apps        int         `json:"apps"`
 	Databases   int         `json:"databases"`
 	Volumes     int         `json:"volumes"`
+	AppsDomain  string      `json:"apps_domain,omitempty"`
 }
 
 // CreateEnvironmentRequest leaves ClusterID empty for the organization's

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/coffeece/goship/internal/deploy"
 	"github.com/coffeece/goship/internal/portal"
 	"github.com/coffeece/goship/internal/render"
 	"github.com/spf13/cobra"
@@ -58,6 +59,12 @@ func appCreateCmd(app *App) *cobra.Command {
 			}
 			if err := app.Renderer().Render(created); err != nil {
 				return err
+			}
+			// The address is the app's from now on, with nothing behind it yet.
+			if url := deploy.PublicURL(created); url != "" && app.Global.Output != render.JSON {
+				if err := app.Renderer().Message("It will answer at %s after the first deploy.", url); err != nil {
+					return err
+				}
 			}
 			return printBilling(app, created.BillingStartsAt)
 		}),
