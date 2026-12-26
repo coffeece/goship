@@ -25,7 +25,17 @@ type EnvironmentArg struct {
 	Environment string `json:"environment" jsonschema:"environment slug (goship_list_environments)"`
 }
 
+// ProjectEnvironmentList is a project in each environment of its organization.
+type ProjectEnvironmentList struct {
+	Environments []portal.ProjectEnvironment `json:"environments"`
+}
+
 func (r *registry) environments() {
+	projectTool(r, "goship_list_project_environments", "List a project's environments: the cluster the project runs on in each, what it holds there (apps, databases, volumes) and apps_domain, the domain its apps answer under there, each at <app>.<apps_domain>. apps_domain exists from the project's first app in an environment on a cluster of the customer's own; on GoShip's shared cluster it is absent, because every app has an address of its own (goship_get_app).", read,
+		func(ctx context.Context, c *portal.Client, t deploy.Target, _ ProjectOnlyArg) (ProjectEnvironmentList, error) {
+			envs, err := c.ProjectEnvironments(ctx, t.Org, t.Project)
+			return ProjectEnvironmentList{Environments: envs}, err
+		})
 	orgTool(r, "goship_list_environments", "List the organization's environments (development, staging, production, ...) with the cluster each runs on and whether it is enabled (new work is refused in a disabled one); is_default marks the one a tool uses when neither the call nor the server selected an environment. Every project exists in every environment: pass a slug as environment to the project tools.", read,
 		func(ctx context.Context, c *portal.Client, org string, _ OrgArg) (EnvironmentList, error) {
 			envs, err := c.Environments(ctx, org)
