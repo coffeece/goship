@@ -138,6 +138,8 @@ command's), `GOSHIP_ENVIRONMENT`, what `goship environment use` saved for the
 project, and finally the organization's default (development unless changed).
 `goship deploy` and `goship app create` say where they act before they create
 anything (`Deploying to acme/web/staging`, `Creating api in acme/web/staging`).
+`goship app create` prints the app's address, which is the app's from then on
+and starts answering at its first deploy.
 If nothing chose an environment
 and the organization's default cannot be read, commands that create or change
 something stop and ask for `--environment`; listings and `goship app info` use
