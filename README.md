@@ -219,6 +219,7 @@ belong to the organization too: they take no project.
 | `goship domains [-A]` | list the organization's domains |
 | `goship app create\|info\|rm\|start\|stop\|restart\|scale\|plan\|visibility\|access` | manage one app |
 | `goship app access list\|add\|reset\|rm\|token <app>` | who can open a private app |
+| `goship app visibility <app> public\|private\|internal` | `internal` takes the public address away (a worker); `app create --internal` starts without one |
 | `goship init [dir]` | write a `goship.yml` with what it can work out |
 | `goship deploy [dir]` | create if needed, apply env, deploy |
 | `goship logs -a api [-f]` | stream logs |

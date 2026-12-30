@@ -74,8 +74,10 @@ func appCreateCmd(app *App) *cobra.Command {
 	f.StringVar(&req.Plan, "plan", "", "plan slug (`goship plans`); required on GoShip's shared cluster, the cluster's default on one of your own when omitted")
 	f.StringVar(&req.Description, "description", "", "human description")
 	f.BoolVar(&req.Private, "private", false, "put a GoShip login page in front of the app from its first deploy")
+	f.BoolVar(&req.Internal, "internal", false, "give the app no public address: a worker, or a service only your other apps call")
 	f.BoolVar(&req.NoDomain, "no-domain", false, "attach no custom domain at all, even when the project or organization has a default")
 	_ = cmd.MarkFlagRequired("platform")
+	cmd.MarkFlagsMutuallyExclusive("private", "internal")
 
 	return cmd
 }
@@ -108,6 +110,11 @@ func appInfoCmd(app *App) *cobra.Command {
 					return err
 				}
 			}
+			if found.Visibility == "internal" && found.AccessCheck != nil {
+				if err := r.Message("Address check: %s", addressCheckText(found.AccessCheck)); err != nil {
+					return err
+				}
+			}
 			if len(found.Units) == 0 {
 				return nil
 			}
@@ -130,6 +137,15 @@ func accessCheckText(c *portal.AccessCheck) string {
 	default:
 		return fmt.Sprintf("NOT confirmed on %s (checked %s) — the app may be open", c.Host, c.CheckedAt.Format(time.RFC3339))
 	}
+}
+
+// addressCheckText reads the check of an internal app: whether the address
+// it had still answered from outside.
+func addressCheckText(c *portal.AccessCheck) string {
+	if c.OK {
+		return fmt.Sprintf("address gone (checked from outside %s)", c.CheckedAt.Format(time.RFC3339))
+	}
+	return fmt.Sprintf("STILL ANSWERING on %s (checked %s); make the app public, then internal again", c.Host, c.CheckedAt.Format(time.RFC3339))
 }
 
 func appRemoveCmd(app *App) *cobra.Command {
