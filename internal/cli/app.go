@@ -110,6 +110,11 @@ func appInfoCmd(app *App) *cobra.Command {
 					return err
 				}
 			}
+			if found.Visibility == "internal" && found.AccessCheck != nil {
+				if err := r.Message("Address check: %s", addressCheckText(found.AccessCheck)); err != nil {
+					return err
+				}
+			}
 			if len(found.Units) == 0 {
 				return nil
 			}
@@ -132,6 +137,15 @@ func accessCheckText(c *portal.AccessCheck) string {
 	default:
 		return fmt.Sprintf("NOT confirmed on %s (checked %s) — the app may be open", c.Host, c.CheckedAt.Format(time.RFC3339))
 	}
+}
+
+// addressCheckText reads the check of an internal app: whether the address
+// it had still answered from outside.
+func addressCheckText(c *portal.AccessCheck) string {
+	if c.OK {
+		return fmt.Sprintf("address gone (checked from outside %s)", c.CheckedAt.Format(time.RFC3339))
+	}
+	return fmt.Sprintf("STILL ANSWERING on %s (checked %s); make the app public, then internal again", c.Host, c.CheckedAt.Format(time.RFC3339))
 }
 
 func appRemoveCmd(app *App) *cobra.Command {

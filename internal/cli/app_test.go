@@ -500,3 +500,38 @@ func TestAccessCheckTextLoginCheckUnreachable(t *testing.T) {
 		t.Errorf("accessCheckText = %q, want %q", got, want)
 	}
 }
+
+// An internal app has no address, so its check is whether the one it had
+// still answers from outside.
+func TestAppInfoShowsTheAddressCheckOfInternalApps(t *testing.T) {
+	cases := []struct {
+		name, body, want string
+	}{
+		{"gone", `{"name":"api","visibility":"internal","access_check":{"checked_at":"2026-12-30T14:02:00Z","ok":true}}`, "Address check: address gone (checked from outside 2026-12-30T14:02:00Z)"},
+		{"still answers", `{"name":"api","visibility":"internal","access_check":{"checked_at":"2026-12-30T14:02:00Z","ok":false,"host":"api-tok.apps.goship.sh","reason":"still_answers"}}`, "Address check: STILL ANSWERING on api-tok.apps.goship.sh (checked 2026-12-30T14:02:00Z); make the app public, then internal again"},
+		{"not checked", `{"name":"api","visibility":"internal"}`, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(tc.body)) //nolint:errcheck
+			})
+			out, err := run(t, "", "app", "info", "api")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(out, "Access check") {
+				t.Errorf("an internal app has no gate to check:\n%s", out)
+			}
+			if tc.want == "" {
+				if strings.Contains(out, "Address check") {
+					t.Errorf("unexpected address check line:\n%s", out)
+				}
+				return
+			}
+			if !strings.Contains(out, tc.want) {
+				t.Errorf("output = %q, want %q", out, tc.want)
+			}
+		})
+	}
+}

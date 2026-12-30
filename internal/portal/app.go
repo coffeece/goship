@@ -36,7 +36,8 @@ type App struct {
 	// the cluster that environment runs it on for this project.
 	Environment string     `json:"environment"`
 	Cluster     ClusterRef `json:"cluster"`
-	// Latest probe that the login page fronts a private app; nil until one ran.
+	// Latest probe from outside, nil until one ran: that the login page
+	// fronts a private app, or that an internal app's old address is gone.
 	AccessCheck *AccessCheck `json:"access_check,omitempty"`
 	// BillingStartsAt is when billing starts for an app an invited trial holds
 	// unbilled; absent otherwise.

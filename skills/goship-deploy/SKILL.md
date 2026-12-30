@@ -476,7 +476,7 @@ rotate).
   applying and relay each app it lists as failed. `goship_create_app` takes
   `no_domain: true` to skip the rule for one app; `goship_unset_project_domain_environment`
   stops it for new apps.
-- A worker, or a service only the user's other apps call, needs no public address: `goship_create_app` with `internal: true`, or `goship_set_app_visibility` internal on an existing app (remove its custom domains first). Public or private gives the address back.
+- A worker, or a service only the user's other apps call, needs no public address: `goship_create_app` with `internal: true`, or `goship_set_app_visibility` internal on an existing app (remove its custom domains first). Public or private gives the address back. GoShip then checks the old address from outside: `access_check` on `goship_get_app` (`goship app info`) with `ok: false` and reason `still_answers` means it is still reachable, so tell the user and set it public, then internal again.
 - Hide a work-in-progress app: `goship_set_app_visibility` private, then `goship_add_app_access` per person (up to 25; the password is returned once; 5 wrong passwords in a row lock a username for 10 minutes) and hand them the username and password. For your own checks call `goship_get_app_access_token` with `reveal: true` (the default is masked and no header accepts it) and send it as `X-GoShip-Access`. `goship_deploy` creates public apps, so for private from the first deploy call `goship_create_app` with `private: true`, then deploy. Custom domains are covered too. Apps on connected Kubernetes clusters cannot be private yet.
 - The app's address before the first deploy (for an OAuth callback, a webhook
   or a base URL in an env var): `goship_create_app` answers it in `addresses`,
