@@ -67,6 +67,8 @@ type CreateAppRequest struct {
 	Plan        string `json:"plan,omitempty"`
 	Description string `json:"description,omitempty"`
 	Private     bool   `json:"private,omitempty"`
+	// Internal creates the app with no public address.
+	Internal bool `json:"internal,omitempty"`
 	// NoDomain attaches no custom domain at all, even when the project or
 	// organization has a default.
 	NoDomain bool `json:"no_domain,omitempty"`

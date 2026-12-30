@@ -9,16 +9,24 @@ import (
 
 func appVisibilityCmd(app *App) *cobra.Command {
 	return &cobra.Command{
-		Use:   "visibility <name> public|private",
-		Short: "Make an app public, or put a GoShip login page in front of it",
-		Args:  cobra.ExactArgs(2),
+		Use:   "visibility <name> public|private|internal",
+		Short: "Make an app public, put a GoShip login page in front of it, or take its public address away",
+		Long: "public: anyone with the address can open the app.\n" +
+			"private: a GoShip login page answers on every address (`goship app access`).\n" +
+			"internal: the app has no public address at all, for a worker or a service only\n" +
+			"your other apps call. Its custom domains must be removed first. Going back to\n" +
+			"public or private gives the app its GoShip address again.",
+		Args: cobra.ExactArgs(2),
 		RunE: targetRunE(app, func(cmd *cobra.Command, t Target, args []string) error {
 			name, value := args[0], args[1]
-			if value != "public" && value != "private" {
-				return errors.New("visibility must be public or private")
+			if value != "public" && value != "private" && value != "internal" {
+				return errors.New("visibility must be public, private or internal")
 			}
 			if err := app.Portal().SetAppVisibility(cmd.Context(), t.Org, t.Project, t.Environment, name, value); err != nil {
 				return err
+			}
+			if value == "internal" {
+				return app.Renderer().Message("App %s is now internal: it has no public address.", name)
 			}
 			msg := "App %s is now %s."
 			if a, err := app.Portal().App(cmd.Context(), t.Org, t.Project, t.Environment, name); err == nil && a.Deploys == 0 && value == "private" {

@@ -67,7 +67,7 @@ func TestAppVisibilityRefusesOtherValues(t *testing.T) {
 		t.Errorf("reached the API: %s", r.URL.Path)
 	})
 	_, err := run(t, "", "app", "visibility", "api", "secret")
-	if err == nil || !strings.Contains(err.Error(), "visibility must be public or private") {
+	if err == nil || !strings.Contains(err.Error(), "visibility must be public, private or internal") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -154,5 +154,50 @@ func TestAccessTokenRotatePosts(t *testing.T) {
 	}
 	if method != http.MethodPost || !strings.HasSuffix(path, "/access/token/rotate") || !strings.Contains(out, "new-tok") {
 		t.Errorf("got %s %s %q", method, path, out)
+	}
+}
+
+func TestAppCreateInternalSendsTheFlag(t *testing.T) {
+	var body map[string]any
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&body)                        //nolint:errcheck
+		w.Write([]byte(`{"name":"worker","visibility":"internal"}`)) //nolint:errcheck
+	})
+	out, err := run(t, "", "app", "create", "worker", "--platform", "go", "--internal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body["internal"] != true {
+		t.Errorf("body = %v", body)
+	}
+	if strings.Contains(out, "It will answer at") {
+		t.Errorf("output promises an address to an internal app: %q", out)
+	}
+}
+
+func TestAppCreateRefusesPrivateWithInternal(t *testing.T) {
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("reached the API: %s", r.URL.Path)
+	})
+	if _, err := run(t, "", "app", "create", "api", "--platform", "go", "--private", "--internal"); err == nil {
+		t.Error("err = nil, want the two flags refused together")
+	}
+}
+
+func TestAppVisibilityInternal(t *testing.T) {
+	var body map[string]any
+	stubAPIWithOrg(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		json.NewDecoder(r.Body).Decode(&body) //nolint:errcheck
+		w.WriteHeader(http.StatusNoContent)
+	})
+	out, err := run(t, "", "app", "visibility", "worker", "internal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body["visibility"] != "internal" || !strings.Contains(out, "App worker is now internal: it has no public address.") {
+		t.Errorf("body = %v, output = %q", body, out)
 	}
 }

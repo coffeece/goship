@@ -9,7 +9,7 @@ import (
 
 type VisibilityArgs struct {
 	AppArg
-	Visibility string `json:"visibility" jsonschema:"public or private"`
+	Visibility string `json:"visibility" jsonschema:"public, private or internal"`
 }
 
 type AccessUserArgs struct {
@@ -37,7 +37,7 @@ type AccessToken struct {
 }
 
 func (r *registry) access() {
-	tool(r, "goship_set_app_visibility", "Make an app private (GoShip login page on every address, people from goship_add_app_access can get in) or public. Takes effect at once; on a never-deployed app, at the first deploy.", write,
+	tool(r, "goship_set_app_visibility", "Make an app private (GoShip login page on every address, people from goship_add_app_access can get in), public, or internal (no public address at all: a worker, or a service only the user's other apps call; its custom domains must be removed first with goship_remove_app_domain, and going back to public or private returns its GoShip address). Takes effect at once; on a never-deployed app, at the first deploy.", write,
 		func(ctx context.Context, c *portal.Client, t deploy.Target, in VisibilityArgs) (Message, error) {
 			if err := c.SetAppVisibility(ctx, t.Org, t.Project, t.Environment, in.App, in.Visibility); err != nil {
 				return Message{}, err

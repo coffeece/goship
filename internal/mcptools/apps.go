@@ -23,6 +23,7 @@ type CreateAppArgs struct {
 	Platform string `json:"platform,omitempty" jsonschema:"go, python, nodejs or static; omit for an app built from a Dockerfile"`
 	Plan     string `json:"plan,omitempty" jsonschema:"plan slug from goship_list_plans; omitted, a free plan of the environment is picked when there is one"`
 	Private  bool   `json:"private,omitempty" jsonschema:"true puts a GoShip login page in front of the app from its first deploy"`
+	Internal bool   `json:"internal,omitempty" jsonschema:"true gives the app no public address: a worker, or a service only the user's other apps call. Not with private"`
 	NoDomain bool   `json:"no_domain,omitempty" jsonschema:"attach no custom domain, even when the project or organization has a default"`
 }
 
@@ -46,9 +47,9 @@ func (r *registry) apps() {
 		func(ctx context.Context, c *portal.Client, t deploy.Target, in AppArg) (*portal.App, error) {
 			return c.App(ctx, t.Org, t.Project, t.Environment, in.App)
 		})
-	tool(r, "goship_create_app", "Create an app without deploying it. goship_deploy creates the app itself when it is missing, so this is only for creating ahead of a deploy. addresses is where the app will answer, known now and live from its first deploy: use it for what must be configured beforehand (a callback URL, a webhook, an env var). billing_starts_at is set while an invited trial holds the app unbilled: tell the user that date.", write,
+	tool(r, "goship_create_app", "Create an app without deploying it. goship_deploy creates the app itself when it is missing, so this is only for creating ahead of a deploy. addresses is where the app will answer, known now and live from its first deploy: use it for what must be configured beforehand (a callback URL, a webhook, an env var); an internal app has none. billing_starts_at is set while an invited trial holds the app unbilled: tell the user that date.", write,
 		func(ctx context.Context, c *portal.Client, t deploy.Target, in CreateAppArgs) (*portal.App, error) {
-			req := portal.CreateAppRequest{Name: in.Name, Platform: in.Platform, Plan: in.Plan, Private: in.Private, NoDomain: in.NoDomain}
+			req := portal.CreateAppRequest{Name: in.Name, Platform: in.Platform, Plan: in.Plan, Private: in.Private, Internal: in.Internal, NoDomain: in.NoDomain}
 			if in.Plan == "" {
 				chosen, err := deploy.ChoosePlan(ctx, c, t)
 				if err != nil {
